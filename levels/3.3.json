@@ -1,0 +1,13 @@
+{
+  "id": "3.3", "name": "Traffic", "chapter": 3,
+  "teaches": "airspace and floor are separate layers",
+  "grid": { "w": 12, "h": 9 }, "terrain": [],
+  "fixed": [
+    { "type": "oreNode", "item": "copperOre", "pos": [0,2], "facing": "E" },
+    { "type": "outputPad", "item": "copperOre", "pos": [11,2], "facing": "E", "goalPerMin": 12 },
+    { "type": "oreNode", "item": "copperOre", "pos": [0,6], "facing": "E" },
+    { "type": "smelter", "pos": [4,6], "facing": "E" },
+    { "type": "outputPad", "item": "copperPlate", "pos": [11,6], "facing": "E", "goalPerMin": 12 }
+  ],
+  "allowedVerbs": ["belt", "arm", "launcher", "catcher"], "histogramMetrics": ["tiles", "buildings", "rate"]
+}

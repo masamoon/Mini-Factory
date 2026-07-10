@@ -1,0 +1,10 @@
+{
+  "id": "1.1", "name": "First delivery", "chapter": 1,
+  "teaches": "the drag gesture and build-run-watch loop",
+  "grid": { "w": 9, "h": 7 }, "terrain": [],
+  "fixed": [
+    { "type": "oreNode", "item": "copperOre", "pos": [0,3], "facing": "E" },
+    { "type": "outputPad", "item": "copperOre", "pos": [8,3], "facing": "E", "goalPerMin": 0, "countGoal": 5 }
+  ],
+  "allowedVerbs": ["belt"], "histogramMetrics": ["tiles", "buildings", "rate"]
+}

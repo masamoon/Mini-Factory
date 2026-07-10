@@ -1,0 +1,11 @@
+{
+  "id": "3.1", "name": "Over the wall", "chapter": 3,
+  "teaches": "launch aiming and the empty landing rule",
+  "grid": { "w": 11, "h": 7 },
+  "terrain": [{ "type": "rock", "tiles": [[4,0],[4,1],[4,2],[4,3],[4,4],[4,5],[4,6],[5,0],[5,1],[5,2],[5,3],[5,4],[5,5],[5,6],[6,0],[6,1],[6,2],[6,3],[6,4],[6,5],[6,6]] }],
+  "fixed": [
+    { "type": "oreNode", "item": "copperOre", "pos": [0,3], "facing": "E" },
+    { "type": "outputPad", "item": "copperOre", "pos": [10,3], "facing": "E", "goalPerMin": 15 }
+  ],
+  "allowedVerbs": ["belt", "arm", "launcher"], "histogramMetrics": ["tiles", "buildings", "rate"]
+}

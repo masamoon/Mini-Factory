@@ -1,0 +1,11 @@
+{
+  "id": "2.1", "name": "Handoff", "chapter": 2,
+  "teaches": "arm placement and source-target programming",
+  "grid": { "w": 9, "h": 7 },
+  "terrain": [{ "type": "chasm", "tiles": [[4,0],[4,1],[4,2],[4,3],[4,4],[4,5],[4,6]] }],
+  "fixed": [
+    { "type": "oreNode", "item": "copperOre", "pos": [0,3], "facing": "E" },
+    { "type": "outputPad", "item": "copperOre", "pos": [8,3], "facing": "E", "goalPerMin": 12 }
+  ],
+  "allowedVerbs": ["belt", "arm"], "histogramMetrics": ["tiles", "buildings", "rate"]
+}

@@ -1,0 +1,11 @@
+{
+  "id": "3.2", "name": "The catch", "chapter": 3,
+  "teaches": "catchers and leak feedback",
+  "grid": { "w": 11, "h": 8 },
+  "terrain": [{ "type": "rock", "tiles": [[8,2],[9,2],[10,2],[8,4],[9,4],[10,4]] }],
+  "fixed": [
+    { "type": "oreNode", "item": "copperOre", "pos": [0,3], "facing": "E" },
+    { "type": "outputPad", "item": "copperOre", "pos": [10,3], "facing": "E", "goalPerMin": 15 }
+  ],
+  "allowedVerbs": ["belt", "arm", "launcher", "catcher"], "histogramMetrics": ["tiles", "buildings", "rate"]
+}
