@@ -11,6 +11,8 @@ import { renderNetworkMap } from './ui/networkMap'
 import { showScorePanel } from './ui/scorePanel'
 
 const ICONS: Record<Verb,string>={belt:'➜',arm:'⌁',launcher:'↗',catcher:'◉',fan:'✣'}
+const SIMULATION_SPEEDS = [1, 2, 4] as const
+type SimulationSpeed = typeof SIMULATION_SPEEDS[number]
 
 class MiniFactoryApp {
   private profile: Profile = loadProfile()
@@ -19,6 +21,7 @@ class MiniFactoryApp {
   private state!: SimState
   private previousState!: SimState
   private paused = true
+  private simulationSpeed: SimulationSpeed = 1
   private selectedTool: Verb = 'belt'
   private undoStack: SolutionDescriptor[] = []
   private renderer?: BoardRenderer
@@ -45,17 +48,18 @@ class MiniFactoryApp {
     this.level=getLevel(id); const saved=loadLevelSave(id)
     this.descriptor=saved?.descriptor ?? this.authoredDescriptor()
     this.state=saved?.state?.levelId===id?saved.state:createInitialState(this.level,this.descriptor)
-    this.previousState=this.state; this.paused=saved?.paused ?? true; this.selectedTool=saved?.selectedTool ?? 'belt';this.scoreShown=this.state.goal.victory
+    this.previousState=this.state; this.paused=saved?.paused ?? true; this.simulationSpeed=this.validSimulationSpeed(saved?.simulationSpeed)??this.simulationSpeed; this.selectedTool=saved?.selectedTool ?? 'belt';this.scoreShown=this.state.goal.victory
     this.renderGameShell(); this.renderer=new BoardRenderer(this.root.querySelector('.board-host')!,this.handleGesture);await this.renderer.init();this.renderer.render(this.state)
     this.syncSimulationLoop()
     if(id==='1.1'&&!this.profile.gestureGhostSeen){const ghost=document.createElement('div');ghost.className='gesture-ghost';this.root.querySelector('.board-host')?.append(ghost);setTimeout(()=>ghost.remove(),3800);this.profile.gestureGhostSeen=true;saveProfile(this.profile)}
   }
 
   private renderGameShell(): void {
-    this.root.innerHTML=`<main class="game-shell"><header class="top-bar"><button class="icon-button" data-map aria-label="Network map">⌂</button><div class="level-title"><span>Level ${this.level.id}</span><strong>${this.level.name}</strong></div><button class="icon-button" data-camera aria-label="Showcase mode">◉</button><div class="rate-pill"><i class="rate-fill"></i><div class="rate-copy"></div><span class="leaks"></span></div></header><section class="board-host"><div class="toast"></div><div class="radial" hidden><button data-delete>Delete</button><button data-rotate>Rotate</button><button data-inspect>Inspect</button></div></section><footer class="bottom-bar"><div class="palette">${this.level.allowedVerbs.map((verb,index)=>`<button class="tool-button ${verb===this.selectedTool?'selected':''}" data-tool="${verb}"><b>${ICONS[verb]}</b><span>${verb}</span>${index===this.level.allowedVerbs.length-1&&verb!=='belt'?'<i class="badge"></i>':''}</button>`).join('')}</div><div class="controls"><button class="undo-button restart-button" data-restart aria-label="Restart map" title="Restart map">↻</button><button class="undo-button" data-undo aria-label="Undo">↶</button><button class="play-button" data-play aria-label="${this.paused?'Play':'Pause'}">${this.paused?'▶':'Ⅱ'}</button></div></footer></main><div class="score-layer"></div>`
+    this.root.innerHTML=`<main class="game-shell"><header class="top-bar"><button class="icon-button" data-map aria-label="Network map">⌂</button><div class="level-title"><span>Level ${this.level.id}</span><strong>${this.level.name}</strong></div><button class="icon-button" data-camera aria-label="Showcase mode">◉</button><div class="rate-pill"><i class="rate-fill"></i><div class="rate-copy"></div><span class="leaks"></span></div></header><section class="board-host"><div class="toast"></div><div class="radial" hidden><button data-delete>Delete</button><button data-rotate>Rotate</button><button data-inspect>Inspect</button></div></section><footer class="bottom-bar"><div class="palette">${this.level.allowedVerbs.map((verb,index)=>`<button class="tool-button ${verb===this.selectedTool?'selected':''}" data-tool="${verb}"><b>${ICONS[verb]}</b><span>${verb}</span>${index===this.level.allowedVerbs.length-1&&verb!=='belt'?'<i class="badge"></i>':''}</button>`).join('')}</div><div class="controls"><button class="undo-button restart-button" data-restart aria-label="Restart map" title="Restart map">↻</button><button class="undo-button" data-undo aria-label="Undo">↶</button><button class="undo-button speed-button" data-speed aria-label="Simulation speed ${this.simulationSpeed}×" title="Simulation speed">${this.simulationSpeed}×</button><button class="play-button" data-play aria-label="${this.paused?'Play':'Pause'}">${this.paused?'▶':'Ⅱ'}</button></div></footer></main><div class="score-layer"></div>`
     this.root.querySelector('[data-map]')?.addEventListener('click',()=>this.showMap())
     this.root.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach((button)=>button.addEventListener('click',()=>{this.selectedTool=button.dataset.tool as Verb;this.root.querySelectorAll('.tool-button').forEach((node)=>node.classList.toggle('selected',node===button));this.persist()}))
     this.root.querySelector('[data-play]')?.addEventListener('click',()=>this.togglePlay())
+    this.root.querySelector('[data-speed]')?.addEventListener('click',()=>this.cycleSimulationSpeed())
     this.root.querySelector('[data-restart]')?.addEventListener('click',()=>this.requestRestart())
     this.root.querySelector('[data-undo]')?.addEventListener('click',()=>this.undo())
     this.root.querySelector('[data-delete]')?.addEventListener('click',()=>this.radialAction('delete'))
@@ -79,7 +83,7 @@ class MiniFactoryApp {
 
   private simulationLoop = (now:number):void => {
     if(this.paused||document.hidden||!this.renderer)return
-    const tickMs=1000/TUNING.TICKS_PER_SECOND
+    const tickMs=1000/(TUNING.TICKS_PER_SECOND*this.simulationSpeed)
     if(this.lastSimulationFrameAt===undefined)this.lastSimulationFrameAt=now
     // Avoid replaying a large wall-clock gap after the browser or OS stalls.
     // The simulation remains fixed-step; only a short gap is caught up.
@@ -109,6 +113,14 @@ class MiniFactoryApp {
   }
 
   private togglePlay(): void {this.paused=!this.paused;const button=this.root.querySelector<HTMLButtonElement>('[data-play]');if(button){button.textContent=this.paused?'▶':'Ⅱ';button.ariaLabel=this.paused?'Play':'Pause'}this.syncSimulationLoop();if(this.paused)this.renderer?.render(this.state);this.persist()}
+  private validSimulationSpeed(value:unknown):SimulationSpeed|undefined{return SIMULATION_SPEEDS.find((speed)=>speed===value)}
+  private cycleSimulationSpeed():void{
+    const index=SIMULATION_SPEEDS.indexOf(this.simulationSpeed)
+    this.simulationSpeed=SIMULATION_SPEEDS[(index+1)%SIMULATION_SPEEDS.length]!
+    const button=this.root.querySelector<HTMLButtonElement>('[data-speed]')
+    if(button){button.textContent=`${this.simulationSpeed}×`;button.ariaLabel=`Simulation speed ${this.simulationSpeed}×`}
+    this.persist()
+  }
   private authoredDescriptor():SolutionDescriptor{return this.level.prebuilt?structuredClone(this.level.prebuilt):{v:1,levelId:this.level.id,placements:[]}}
   private cloneDescriptor():SolutionDescriptor{return JSON.parse(JSON.stringify(this.descriptor)) as SolutionDescriptor}
   private checkpoint():void{this.undoStack.push(this.cloneDescriptor());if(this.undoStack.length>50)this.undoStack.shift()}
@@ -209,7 +221,7 @@ class MiniFactoryApp {
     if(button){delete button.dataset.confirm;button.classList.remove('confirming');button.textContent='↻';button.ariaLabel='Restart map'}
   }
   private toast(message:string):void{const toast=this.root.querySelector<HTMLElement>('.toast');if(!toast)return;toast.textContent=message;toast.classList.add('visible');window.setTimeout(()=>toast.classList.remove('visible'),1800)}
-  private persist():void{if(!this.level||!this.state)return;saveLevel(this.level.id,{descriptor:this.descriptor,state:this.state,paused:this.paused,selectedTool:this.selectedTool,savedAt:Date.now()})}
+  private persist():void{if(!this.level||!this.state)return;saveLevel(this.level.id,{descriptor:this.descriptor,state:this.state,paused:this.paused,simulationSpeed:this.simulationSpeed,selectedTool:this.selectedTool,savedAt:Date.now()})}
 
   private onVictory():void{
     const first=!this.profile.solved[this.level.id];this.scoreShown=true;recordVictory(this.profile,this.level.id,this.state);this.sound.event('victory');void Haptics.impact({style:ImpactStyle.Medium}).catch(()=>{});logEvent('level_victory',this.level.id);if(this.level.id==='3.4')logEvent('solution_school',this.level.id,classifyCrosswinds(this.descriptor));const layer=this.root.querySelector<HTMLElement>('.score-layer');if(layer)showScorePanel(layer,this.state,first,()=>{});this.persist()

@@ -8,6 +8,7 @@ export interface LevelSave {
   descriptor: SolutionDescriptor
   state: SimState
   paused: boolean
+  simulationSpeed?: 1 | 2 | 4
   selectedTool: Verb
   savedAt: number
 }

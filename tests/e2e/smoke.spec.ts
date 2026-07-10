@@ -2,6 +2,31 @@ import { expect, test } from '@playwright/test'
 
 test('boots directly into the first playable diorama',async({page})=>{
   await page.goto('/');await expect(page.getByText('First delivery')).toBeVisible();await expect(page.getByLabel('Factory board')).toBeVisible();await expect(page.getByLabel('Play')).toBeVisible()
+  await expect(page.getByLabel('Simulation speed 1×')).toBeVisible()
+})
+
+test('cycles simulation speed',async({page})=>{
+  await page.goto('/')
+  await page.getByLabel('Simulation speed 1×').click()
+  await expect(page.getByLabel('Simulation speed 2×')).toHaveText('2×')
+  await page.getByLabel('Simulation speed 2×').click()
+  await expect(page.getByLabel('Simulation speed 4×')).toHaveText('4×')
+  await page.getByLabel('Simulation speed 4×').click()
+  await expect(page.getByLabel('Simulation speed 1×')).toHaveText('1×')
+})
+
+test('advances the fixed-step simulation at accelerated speed',async({page})=>{
+  await page.goto('/')
+  await page.getByLabel('Simulation speed 1×').click()
+  await page.getByLabel('Simulation speed 2×').click()
+  await page.getByLabel('Play').click()
+  await page.waitForTimeout(600)
+  await page.getByLabel('Pause').click()
+  const tick=await page.evaluate(()=>{
+    const saves=JSON.parse(localStorage.getItem('mini-factory:saves:v1')??'{}') as Record<string,{state:{tick:number}}>
+    return saves['1.1']?.state.tick??0
+  })
+  expect(tick).toBeGreaterThanOrEqual(18)
 })
 
 test('draws slow belt drags and reorients an existing belt when extended',async({page})=>{
