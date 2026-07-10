@@ -4,15 +4,16 @@ import { BoardRenderer, type BoardGesture } from './render/BoardRenderer'
 import { LEVELS, getLevel } from './levels'
 import { classifyCrosswinds } from './levels/referenceSolutions'
 import { SoundManager } from './audio/sound'
-import { createInitialState, displayedRate, step, TUNING, type Direction, type LevelDefinition, type PlacementDescriptor, type Point, type SimState, type SolutionDescriptor, type Verb } from './sim'
+import { createInitialState, displayedRate, step, TUNING, type Direction, type ItemType, type LevelDefinition, type PlacementDescriptor, type Point, type SimState, type SolutionDescriptor, type Verb } from './sim'
 import { accrueOffline, createDebouncedSave, loadLevelSave, loadProfile, recordVictory, saveLevel, saveProfile, type Profile } from './meta/storage'
 import { logEvent } from './meta/analytics'
 import { renderNetworkMap } from './ui/networkMap'
 import { showScorePanel } from './ui/scorePanel'
 
 const ICONS: Record<Verb,string>={belt:'➜',arm:'⌁',launcher:'↗',catcher:'◉',fan:'✣'}
-const SIMULATION_SPEEDS = [1, 2, 4] as const
+const SIMULATION_SPEEDS = [1, 2, 4, 8, 16] as const
 type SimulationSpeed = typeof SIMULATION_SPEEDS[number]
+const ITEM_LABELS:Record<ItemType,string>={copperOre:'Copper ore',copperPlate:'Copper plate',circuit:'Circuit',tinOre:'Tin ore',moltenCopper:'Molten copper',emptyMold:'Empty mold',castPart:'Cast part'}
 
 class MiniFactoryApp {
   private profile: Profile = loadProfile()
@@ -78,7 +79,6 @@ class MiniFactoryApp {
     if(this.state.metrics.leaks>leaks)this.sound.event('leak')
     if(this.state.metrics.armStalls>stalls)this.sound.event('stall')
     if(this.state.goal.victory&&!this.scoreShown)this.onVictory()
-    this.updateHud()
   }
 
   private simulationLoop = (now:number):void => {
@@ -89,7 +89,9 @@ class MiniFactoryApp {
     // The simulation remains fixed-step; only a short gap is caught up.
     this.simulationAccumulator+=Math.min(now-this.lastSimulationFrameAt,250)
     this.lastSimulationFrameAt=now
-    while(this.simulationAccumulator>=tickMs){this.advanceSimulation();this.simulationAccumulator-=tickMs}
+    let advanced=false
+    while(this.simulationAccumulator>=tickMs){this.advanceSimulation();this.simulationAccumulator-=tickMs;advanced=true}
+    if(advanced)this.updateHud()
     this.renderer.render(this.state,this.previousState,this.simulationAccumulator/tickMs)
     this.simulationFrame=window.requestAnimationFrame(this.simulationLoop)
   }
@@ -106,9 +108,24 @@ class MiniFactoryApp {
   }
 
   private updateHud(): void {
-    const pads=this.state.buildings.filter((building)=>building.type==='outputPad');const rate=pads.reduce((sum,pad)=>sum+displayedRate(pad,this.state.tick),0);const goal=pads.reduce((sum,pad)=>sum+(pad.countGoal??pad.goalPerMin),0);const countGoal=pads.find((pad)=>pad.countGoal)
-    const copy=this.root.querySelector('.rate-copy');if(copy)copy.textContent=countGoal?`${countGoal.totalDelivered} / ${countGoal.countGoal} ore`:`${rate} / ${goal} /min`
-    const fill=this.root.querySelector<HTMLElement>('.rate-fill');if(fill)fill.style.width=`${Math.min(100,(countGoal?countGoal.totalDelivered:rate)/Math.max(1,goal)*100)}%`
+    const pads=this.state.buildings.filter((building)=>building.type==='outputPad')
+    const countGoal=pads.some((pad)=>pad.countGoal!==undefined)
+    const rows=pads.map((pad)=>{
+      const current=pad.countGoal===undefined?displayedRate(pad,this.state.tick):pad.totalDelivered
+      const goal=pad.countGoal??pad.goalPerMin
+      const met=current>=goal
+      return `<div class="goal-row ${met?'met':''}"><span class="goal-item"><i class="item-swatch ${pad.itemType}"></i>${ITEM_LABELS[pad.itemType]}</span><strong>${current} / ${goal}${pad.countGoal===undefined?'/min':''}</strong></div>`
+    }).join('')
+    const holdSeconds=Math.ceil(TUNING.RATE_WINDOW/TUNING.TICKS_PER_SECOND)
+    const remainingSeconds=Math.max(0,Math.ceil((TUNING.RATE_WINDOW-this.state.goal.achievedTicks)/TUNING.TICKS_PER_SECOND))
+    const deliveriesRemaining=pads.reduce((sum,pad)=>sum+Math.max(0,(pad.countGoal??0)-pad.totalDelivered),0)
+    const status=this.state.goal.victory?'Stable output achieved':countGoal?`${deliveriesRemaining} ${deliveriesRemaining===1?'delivery':'deliveries'} remaining`:this.state.goal.achievedTicks>0?`Hold steady · ${remainingSeconds}s left`:`All targets · hold ${holdSeconds}s`
+    const outputSummary=pads.map((pad)=>`${ITEM_LABELS[pad.itemType]} ${pad.countGoal===undefined?displayedRate(pad,this.state.tick):pad.totalDelivered} of ${pad.countGoal??pad.goalPerMin}${pad.countGoal===undefined?' per minute':' delivered'}`).join(', ')
+    const copy=this.root.querySelector<HTMLElement>('.rate-copy')
+    if(copy){copy.innerHTML=`<div class="goal-rows">${rows}</div><span class="goal-status">${status}</span>`;copy.parentElement?.setAttribute('aria-label',`${outputSummary}. ${status}`)}
+    const progress=countGoal?Math.min(...pads.map((pad)=>pad.totalDelivered/Math.max(1,pad.countGoal??1))):this.state.goal.victory?1:this.state.goal.achievedTicks/TUNING.RATE_WINDOW
+    const fill=this.root.querySelector<HTMLElement>('.rate-fill');if(fill)fill.style.width=`${Math.min(100,progress*100)}%`
+    this.root.querySelector('.rate-pill')?.classList.toggle('holding',!countGoal&&this.state.goal.achievedTicks>0&&!this.state.goal.victory)
     const leaks=this.root.querySelector('.leaks');if(leaks)leaks.textContent=this.state.metrics.leaks?`${this.state.metrics.leaks} leaked`:''
   }
 
@@ -124,7 +141,7 @@ class MiniFactoryApp {
   private authoredDescriptor():SolutionDescriptor{return this.level.prebuilt?structuredClone(this.level.prebuilt):{v:1,levelId:this.level.id,placements:[]}}
   private cloneDescriptor():SolutionDescriptor{return JSON.parse(JSON.stringify(this.descriptor)) as SolutionDescriptor}
   private checkpoint():void{this.undoStack.push(this.cloneDescriptor());if(this.undoStack.length>50)this.undoStack.shift()}
-  private applyEdit():void{try{this.state=createInitialState(this.level,this.descriptor);this.previousState=this.state;this.sound.event('place');void Haptics.impact({style:ImpactStyle.Light}).catch(()=>{});this.saveSoon();this.renderer?.render(this.state)}catch(error){this.descriptor=this.undoStack.pop()??this.descriptor;this.toast(error instanceof Error?error.message:'That placement does not fit')}}
+  private applyEdit():void{try{this.state=createInitialState(this.level,this.descriptor);this.previousState=this.state;this.sound.event('place');void Haptics.impact({style:ImpactStyle.Light}).catch(()=>{});this.saveSoon();this.updateHud();this.renderer?.render(this.state)}catch(error){this.descriptor=this.undoStack.pop()??this.descriptor;this.toast(error instanceof Error?error.message:'That placement does not fit')}}
 
   private handleGesture = (gesture: BoardGesture): void => {
     if(!this.paused){this.toast('Pause to edit');return}
@@ -190,7 +207,7 @@ class MiniFactoryApp {
     this.checkpoint();if(action==='delete')this.descriptor.placements.splice(index,1);else{const directions:Direction[]=['N','E','S','W'];placement.facing=directions[(directions.indexOf(placement.facing??'E')+1)%4]}this.applyEdit()
   }
 
-  private inspectBuilding(building: SimState['buildings'][number]):string{if(building.type==='smelter'||building.type==='assembler')return `${building.type}: ${building.input.length} in · ${building.output.length} out`;if(building.type==='outputPad')return `${displayedRate(building,this.state.tick)} / ${building.goalPerMin} per minute`;return building.type}
+  private inspectBuilding(building: SimState['buildings'][number]):string{if(building.type==='smelter'||building.type==='assembler')return `${building.type}: ${building.input.length} in · ${building.output.length} out`;if(building.type==='outputPad')return building.countGoal===undefined?`${ITEM_LABELS[building.itemType]} output: ${displayedRate(building,this.state.tick)} / ${building.goalPerMin} per minute · hold every target for ${TUNING.RATE_WINDOW/TUNING.TICKS_PER_SECOND}s`:`${ITEM_LABELS[building.itemType]} output: ${building.totalDelivered} / ${building.countGoal} delivered`;return building.type}
   private undo():void{const previous=this.undoStack.pop();if(!previous){this.toast('Nothing to undo');return}this.descriptor=previous;this.applyEdit()}
   private requestRestart():void{
     const button=this.root.querySelector<HTMLButtonElement>('[data-restart]')

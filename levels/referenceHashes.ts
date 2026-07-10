@@ -11,5 +11,5 @@ export const REFERENCE_HASHES: Record<string, string> = {
   '3.1': '697b3aa3',
   '3.2': '06a27e4b',
   '3.3': '0d9a81e6',
-  '3.4': '5412991c'
+  '3.4': 'b131eb19'
 }

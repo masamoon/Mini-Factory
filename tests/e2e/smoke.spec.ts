@@ -12,6 +12,10 @@ test('cycles simulation speed',async({page})=>{
   await page.getByLabel('Simulation speed 2×').click()
   await expect(page.getByLabel('Simulation speed 4×')).toHaveText('4×')
   await page.getByLabel('Simulation speed 4×').click()
+  await expect(page.getByLabel('Simulation speed 8×')).toHaveText('8×')
+  await page.getByLabel('Simulation speed 8×').click()
+  await expect(page.getByLabel('Simulation speed 16×')).toHaveText('16×')
+  await page.getByLabel('Simulation speed 16×').click()
   await expect(page.getByLabel('Simulation speed 1×')).toHaveText('1×')
 })
 
@@ -19,6 +23,8 @@ test('advances the fixed-step simulation at accelerated speed',async({page})=>{
   await page.goto('/')
   await page.getByLabel('Simulation speed 1×').click()
   await page.getByLabel('Simulation speed 2×').click()
+  await page.getByLabel('Simulation speed 4×').click()
+  await page.getByLabel('Simulation speed 8×').click()
   await page.getByLabel('Play').click()
   await page.waitForTimeout(600)
   await page.getByLabel('Pause').click()
@@ -26,7 +32,18 @@ test('advances the fixed-step simulation at accelerated speed',async({page})=>{
     const saves=JSON.parse(localStorage.getItem('mini-factory:saves:v1')??'{}') as Record<string,{state:{tick:number}}>
     return saves['1.1']?.state.tick??0
   })
-  expect(tick).toBeGreaterThanOrEqual(18)
+  expect(tick).toBeGreaterThanOrEqual(70)
+})
+
+test('shows every output requirement and the stability hold',async({page})=>{
+  await page.goto('/')
+  await expect(page.getByText('Copper ore')).toBeVisible()
+  await expect(page.getByText('0 / 5')).toBeVisible()
+  await page.getByLabel('Network map').click()
+  await page.locator('[data-level="1.2"]').click()
+  await expect(page.getByText('Copper plate')).toBeVisible()
+  await expect(page.getByText('0 / 10/min')).toBeVisible()
+  await expect(page.getByText('All targets · hold 60s')).toBeVisible()
 })
 
 test('draws slow belt drags and reorients an existing belt when extended',async({page})=>{
@@ -95,5 +112,5 @@ test('restarts the current map from its authored initial state',async({page})=>{
   await page.getByLabel('Confirm restart').click()
   await expect(canvas).toHaveAttribute('data-belt-count','0')
   await expect(page.getByLabel('Play')).toBeVisible()
-  await expect(page.getByText('0 / 5 ore')).toBeVisible()
+  await expect(page.getByText('0 / 5')).toBeVisible()
 })

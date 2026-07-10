@@ -2,7 +2,7 @@ import { Application, Container, Graphics } from 'pixi.js'
 import { TUNING } from '../config'
 import { connectedInputBelts, connectedOutputBelt, directionFromTo, oppositeDirection } from '../sim/connectivity'
 import { DIRECTION_VECTOR } from '../sim/geometry'
-import type { Building, Item, Point, SimState } from '../sim'
+import type { Building, Item, ItemType, Point, SimState } from '../sim'
 import { extendGridPath, isStationaryLongPress } from './gesturePath'
 
 export interface BoardGesture { tiles: Point[]; startBuilding?: Building; longPress: boolean }
@@ -221,6 +221,15 @@ export class BoardRenderer {
     g.moveTo(backX+sideX,backY+sideY).lineTo(to.x,to.y).lineTo(backX-sideX,backY-sideY).stroke({color,width:Math.max(2,size*.055)})
   }
 
+  private drawItemGlyph(g:Graphics,itemType:ItemType,center:Point,size:number):void {
+    if(itemType==='copperOre'||itemType==='tinOre')g.circle(center.x,center.y,size*.14).fill({color:itemType==='tinOre'?COLORS.paper:COLORS.ore})
+    else if(itemType==='copperPlate')g.roundRect(center.x-size*.15,center.y-size*.12,size*.3,size*.24,size*.04).fill({color:COLORS.plate})
+    else if(itemType==='circuit'){
+      g.roundRect(center.x-size*.16,center.y-size*.12,size*.32,size*.24,size*.03).fill({color:COLORS.circuit})
+      g.circle(center.x-size*.07,center.y,size*.025).fill({color:COLORS.paper});g.circle(center.x+size*.07,center.y,size*.025).fill({color:COLORS.paper})
+    }else g.roundRect(center.x-size*.13,center.y-size*.13,size*.26,size*.26,size*.04).fill({color:COLORS.plate})
+  }
+
   private connectedDirections(state:SimState,building:Building):{inputs:Building['facing'][];output?:Building['facing']} {
     const inputBelts=connectedInputBelts(state,building.pos)
     const inputs=inputBelts.length?inputBelts.map((belt)=>directionFromTo(building.pos,belt.pos)):[oppositeDirection(building.facing)]
@@ -239,7 +248,7 @@ export class BoardRenderer {
       const output=connectedOutputBelt(state,building.pos,building.facing)
       this.drawPort(g,p,s,output?directionFromTo(building.pos,output.pos):building.facing,'output')
     } else if (building.type === 'outputPad') {
-      g.roundRect(p.x-s*.44,p.y-s*.44,s*.88,s*.88,s*.12).fill({ color: COLORS.pad }); g.circle(p.x,p.y,s*.2).stroke({ color: COLORS.paper, width: 2 })
+      g.roundRect(p.x-s*.44,p.y-s*.44,s*.88,s*.88,s*.12).fill({ color: COLORS.pad }); g.circle(p.x,p.y,s*.23).fill({color:COLORS.paper,alpha:.9});this.drawItemGlyph(g,building.itemType,p,s)
       for(const input of this.connectedDirections(state,building).inputs)this.drawPort(g,p,s,input,'input')
     } else if (building.type === 'smelter' || building.type === 'assembler') {
       g.roundRect(p.x-s*.44,p.y-s*.44,s*.88,s*.88,s*.12).fill({ color: COLORS.steel })
@@ -272,11 +281,7 @@ export class BoardRenderer {
 
   private drawItem(g:Graphics,item:Item,state:SimState,previousState:SimState,alpha:number):void {
     const p=this.itemPoint(item,state,previousState,alpha);if(!p)return
-    const s=this.tileSize
-    if(item.type==='copperOre'||item.type==='tinOre')g.circle(p.x,p.y,s*.14).fill({color:item.type==='tinOre'?COLORS.paper:COLORS.ore})
-    else if(item.type==='copperPlate')g.roundRect(p.x-s*.14,p.y-s*.12,s*.28,s*.24,s*.05).fill({color:COLORS.plate})
-    else if(item.type==='circuit') { g.roundRect(p.x-s*.16,p.y-s*.11,s*.32,s*.22,s*.03).fill({color:COLORS.circuit});g.circle(p.x-s*.07,p.y,s*.025).fill({color:COLORS.paper});g.circle(p.x+s*.07,p.y,s*.025).fill({color:COLORS.paper}) }
-    else g.roundRect(p.x-s*.13,p.y-s*.13,s*.26,s*.26,s*.04).fill({color:COLORS.plate})
+    this.drawItemGlyph(g,item.type,p,this.tileSize)
   }
 
   private drawMasterWheel(g:Graphics,visualTick:number):void {

@@ -133,7 +133,10 @@ function machinePhase(state: SimState): void {
 }
 
 function itemAtPickup(state: SimState, point: Point): Item | undefined {
-  const beltItem = beltItems(state, point).filter((item) => item.location.kind === 'onBelt' && item.location.progress >= 7).sort((a, b) => a.id - b.id)[0]
+  const beltItem = beltItems(state, point).sort((a, b) => {
+    const ap=a.location.kind==='onBelt'?a.location.progress:0,bp=b.location.kind==='onBelt'?b.location.progress:0
+    return bp-ap||a.id-b.id
+  })[0]
   if (beltItem) return beltItem
   const ground = state.items.filter((item) => item.location.kind === 'onGround' && item.location.tileX === point.x && item.location.tileY === point.y).sort((a, b) => a.id - b.id)[0]
   if (ground) return ground

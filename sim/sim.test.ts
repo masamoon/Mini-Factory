@@ -37,6 +37,21 @@ describe('phase order', () => {
   })
 })
 
+describe('swing arms',()=>{
+  it('picks up an item anywhere on a diagonally adjacent source belt',()=>{
+    const level:LevelDefinition={id:'diagonal-arm',name:'Diagonal arm',chapter:0,teaches:'diagonal pickup',grid:{w:3,h:3},terrain:[],fixed:[],allowedVerbs:['belt','arm'],histogramMetrics:['rate']}
+    const descriptor:SolutionDescriptor={v:1,levelId:level.id,placements:[
+      {type:'belt',pos:[0,0],facing:'E'},
+      {type:'arm',pos:[1,1],program:[[[0,0],[2,2]]]}
+    ]}
+    const initial=createInitialState(level,descriptor)
+    const arm=initial.buildings.find((building)=>building.type==='arm')
+    initial.items.push({id:initial.nextEntityId++,type:'copperOre',mass:2,location:{kind:'onBelt',tileX:0,tileY:0,progress:0}})
+    const state=step(initial)
+    expect(state.items[0]?.location).toEqual({kind:'heldByArm',armId:arm?.id})
+  })
+})
+
 describe('visual belt connectivity',()=>{
   it('lets an ore node auto-connect to an outward belt on another side',()=>{
     const level:LevelDefinition={id:'ore-port',name:'Ore port',chapter:0,teaches:'visible output',grid:{w:3,h:3},terrain:[],fixed:[{type:'oreNode',item:'copperOre',pos:[1,1],facing:'E'}],allowedVerbs:['belt'],histogramMetrics:['rate']}
