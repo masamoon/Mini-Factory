@@ -1,9 +1,9 @@
 {
-  "id":"1.4","revision":3,"name":"Rocker Pump","chapter":1,"teaches":"The powered crank and pump cylinder are fixed on opposite sides of the machine frame—farther apart than one connecting rod can reach. A rocker arm pivots between them to relay and reverse the motion. Pistons are driven endpoints, so they cannot be chained together as motion relays.",
-  "buildHint":"Relay the motion in two stages: fixed crank → connecting rod → rocker arm → connecting rod → pump piston. The return spring is optional; seat it on the rocker if you want it to return when the drive loses contact.",
-  "grid":{"w":11,"h":8},"terrain":[],
-  "fixedParts":[{"id":"motor","type":"motor","pos":[1,3],"facing":"E"},{"id":"crank","type":"crank","pos":[1,3],"mountedOn":"motor","facing":"E"}],
-  "environment":[{"id":"pump","type":"pump","pos":[9,3],"load":8,"pressure":2},{"id":"spring-anchor","type":"anchor","pos":[5,6]}],
-  "allowedParts":["rod","slider","lever","spring"],"unlocksOnVictory":["lever","spring"],
-  "contract":{"title":"Relay the fixed crank motion, then hold pump pressure for 10 seconds","clauses":[{"id":"pressure","kind":"pump","pumpId":"pump","cycles":4,"pressure":600,"holdTicks":100}]}
+  "id":"1.4","revision":4,"name":"Rocker Pump","chapter":1,"teaches":"The blue unit at the right is a pump cylinder: its fixed piston must be pushed in and pulled out repeatedly to build fluid pressure. The motor and crank are separate fixed parts, and the pump piston is farther from the crank than one connecting rod can reach. A rocker arm between them relays the motion across the gap.",
+  "buildHint":"First join the motor to the nearby crank with a drive shaft. Then relay the motion: crank → connecting rod → rocker arm → connecting rod → fixed pump piston. The return spring and lower spring seat are optional.",
+  "grid":{"w":12,"h":8},"terrain":[],
+  "fixedParts":[{"id":"motor","type":"motor","pos":[1,3],"facing":"E"},{"id":"crank","type":"crank","pos":[2,3],"facing":"E"},{"id":"pump-piston","type":"slider","pos":[9,3],"facing":"E"}],
+  "environment":[{"id":"pump","type":"pump","pos":[10,3],"facing":"E","load":8,"pressure":2,"partId":"pump-piston"},{"id":"spring-anchor","type":"anchor","pos":[6,6]}],
+  "allowedParts":["shaft","rod","lever","spring"],"unlocksOnVictory":["lever","spring"],
+  "contract":{"title":"Use a rocker to charge the blue pump and hold pressure for 10 seconds","clauses":[{"id":"pressure","kind":"pump","pumpId":"pump","cycles":4,"pressure":600,"holdTicks":100}]}
 }

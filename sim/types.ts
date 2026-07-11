@@ -49,6 +49,7 @@ export interface EnvironmentDescriptor {
 export type ContractClause =
   | { id: string; kind: 'rotate'; sensorId: string; turns: number; direction?: 1 | -1 }
   | { id: string; kind: 'lift'; sensorId: string; position: number; holdTicks: number }
+  | { id: string; kind: 'liftCycles'; sensorId: string; count: number }
   | { id: string; kind: 'strokes'; sensorId: string; count: number }
   | { id: string; kind: 'pump'; pumpId: string; cycles: number; pressure: number; holdTicks?: number }
   | { id: string; kind: 'sequence'; sensorIds: string[]; cycles: number; toleranceTicks: number }

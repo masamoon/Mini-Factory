@@ -250,6 +250,10 @@ function clauseStatus(state:SimState,clause:ContractClause):ClauseStatus{
     const sensor=environmentById(state,clause.sensorId),holding=(sensor?.value??0)>=clause.position?(previous?.current??0)+1:0
     return{id:clause.id,current:Math.min(holding,clause.holdTicks),target:clause.holdTicks,met:holding>=clause.holdTicks,label:'Hold guided load'}
   }
+  if(clause.kind==='liftCycles'){
+    const sensor=environmentById(state,clause.sensorId),current=sensor?.cycles??0
+    return{id:clause.id,current:Math.min(current,clause.count),target:clause.count,met:current>=clause.count,label:'Completed lifts'}
+  }
   if(clause.kind==='strokes'){
     const sensor=environmentById(state,clause.sensorId),current=sensor?.cycles??state.parts.find((part)=>samePoint(part.pos,sensor?.pos??{x:-1,y:-1}))?.completedCycles??0
     return{id:clause.id,current:Math.min(current,clause.count),target:clause.count,met:current>=clause.count,label:'Piston cycles'}

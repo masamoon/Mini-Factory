@@ -1,9 +1,9 @@
 {
-  "id":"1.3","name":"Crank and Piston","chapter":1,"teaches":"This is the core of a reciprocating engine: a crankpin turns, the connecting rod transfers its motion, and a guided piston moves through one complete out-and-back cycle.",
-  "buildHint":"Mount the crank directly on the powered gear. Then connect: crankpin → connecting rod → piston.",
+  "id":"1.3","revision":2,"name":"Opposed Pistons","chapter":1,"teaches":"One crankpin can move more than one connecting rod. Use it to drive the two fixed pistons away from the crank in opposite directions; each piston must complete its own out-and-back cycles.",
+  "buildHint":"Build a gear train from the motor to the center of the board and mount one crank on its final gear. Draw one connecting rod upward to the north piston and a second downward to the south piston.",
   "grid":{"w":9,"h":7},"terrain":[],
-  "fixedParts":[{"id":"motor","type":"motor","pos":[1,3],"facing":"E"}],
-  "environment":[{"id":"stroke","type":"linearSensor","pos":[6,3]}],
+  "fixedParts":[{"id":"motor","type":"motor","pos":[1,3],"facing":"E"},{"id":"north-piston","type":"slider","pos":[4,1],"facing":"N"},{"id":"south-piston","type":"slider","pos":[4,5],"facing":"S"}],
+  "environment":[{"id":"north-stroke","type":"linearSensor","pos":[4,0],"facing":"N","partId":"north-piston"},{"id":"south-stroke","type":"linearSensor","pos":[4,6],"facing":"S","partId":"south-piston"}],
   "allowedParts":["smallGear","largeGear","shaft","crank","rod","slider"],
-  "contract":{"title":"Run the piston through six complete cycles","clauses":[{"id":"six-strokes","kind":"strokes","sensorId":"stroke","count":6}]}
+  "contract":{"title":"Drive both opposed pistons through four cycles","clauses":[{"id":"north-cycles","kind":"strokes","sensorId":"north-stroke","count":4},{"id":"south-cycles","kind":"strokes","sensorId":"south-stroke","count":4}]}
 }

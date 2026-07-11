@@ -1,9 +1,9 @@
 {
-  "id":"1.2","revision":3,"name":"Reduction Hoist","chapter":1,"teaches":"Raise the fixed hoist ram beneath the load. Mesh a small gear with a large gear for enough torque, drive an in-line crank through a shaft, then join that crank to the guided piston with a connecting rod.",
-  "buildHint":"The load only responds to its fixed piston. Put the crank directly below the piston so both lie on the same vertical axis; a sideways crank cannot drive a vertical piston. Connect: motor → small gear → large gear → drive shaft → crank → connecting rod → fixed piston.",
+  "id":"1.2","revision":4,"name":"Reduction Hoist","chapter":1,"teaches":"Raise the fixed hoist ram beneath the load. Mesh a small gear with a large gear for enough torque, drive an in-line crank through a shaft, then join that crank to the guided piston with a connecting rod. Each crank revolution raises and lowers the load once.",
+  "buildHint":"Complete three lifts; the load does not need to stop at the top. Put the crank directly below the fixed piston so both lie on the same vertical axis. Connect: motor → small gear → large gear → drive shaft → crank → connecting rod → fixed piston.",
   "grid":{"w":10,"h":8},"terrain":[],
   "fixedParts":[{"id":"motor","type":"motor","pos":[1,4],"facing":"E"},{"id":"hoist-ram","type":"slider","pos":[7,3],"facing":"N"}],
   "environment":[{"id":"lift","type":"linearSensor","pos":[7,2],"facing":"N","partId":"hoist-ram"},{"id":"weight","type":"weight","pos":[7,2],"facing":"N","load":30,"partId":"hoist-ram"}],
   "allowedParts":["smallGear","largeGear","shaft","crank","rod","slider"],"unlocksOnVictory":["crank","rod","slider"],
-  "contract":{"title":"Use the reduction gear and in-line crank to raise the fixed load for 3 seconds","clauses":[{"id":"lift-hold","kind":"lift","sensorId":"lift","position":800,"holdTicks":30}]}
+  "contract":{"title":"Use the reduction gear and in-line crank to complete 3 lifts","clauses":[{"id":"three-lifts","kind":"liftCycles","sensorId":"lift","count":3}]}
 }

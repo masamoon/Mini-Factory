@@ -11,12 +11,13 @@ export const REFERENCE_SOLUTIONS:Record<string,SolutionDescriptor>={
     {id:'crank',type:'crank',pos:[7,4]}
   ],[shaft('axle','big','crank'),rod('lift-rod','crank','hoist-ram')]),
   '1.3':solution('1.3',[
-    {id:'gear',type:'smallGear',pos:[2,3]},{id:'crank',type:'crank',pos:[2,3],mountedOn:'gear'},{id:'slider',type:'slider',pos:[6,3],facing:'E'}
-  ],[rod('stroke-rod','crank','slider')]),
+    {id:'g1',type:'smallGear',pos:[2,3]},{id:'g2',type:'smallGear',pos:[3,3]},{id:'g3',type:'smallGear',pos:[4,3]},
+    {id:'crank',type:'crank',pos:[4,3],mountedOn:'g3'}
+  ],[rod('north-rod','crank','north-piston'),rod('south-rod','crank','south-piston')]),
   '1.4':solution('1.4',[
-    {id:'lever',type:'lever',pos:[5,3],facing:'E'},{id:'slider',type:'slider',pos:[9,3],facing:'E'}
+    {id:'lever',type:'lever',pos:[6,3],facing:'E'}
   ],[
-    rod('input-rod','crank','lever'),rod('pump-rod','lever','slider'),
+    shaft('crank-drive','motor','crank'),rod('input-rod','crank','lever'),rod('pump-rod','lever','pump-piston'),
     {id:'return',type:'spring',from:{partId:'spring-anchor',pin:'anchor'},to:{partId:'lever',pin:'input'}}
   ]),
   '2.1':solution('2.1',[
@@ -87,11 +88,11 @@ export const CAPSTONE_ALTERNATIVES:Record<string,SolutionDescriptor[]>={
   '1.4':[
     REFERENCE_SOLUTIONS['1.4']!,
     solution('1.4',[
-      {id:'lever',type:'lever',pos:[4,2],facing:'S'},{id:'slider',type:'slider',pos:[9,3],facing:'E'}
-    ],[rod('r1','crank','lever'),rod('r2','lever','slider'),{id:'spring',type:'spring',from:{partId:'spring-anchor',pin:'anchor'},to:{partId:'lever',pin:'input'}}]),
+      {id:'lever',type:'lever',pos:[5,2],facing:'S'}
+    ],[shaft('drive','motor','crank'),rod('r1','crank','lever'),rod('r2','lever','pump-piston'),{id:'spring',type:'spring',from:{partId:'spring-anchor',pin:'anchor'},to:{partId:'lever',pin:'input'}}]),
     solution('1.4',[
-      {id:'lever',type:'lever',pos:[5,5],facing:'N'},{id:'slider',type:'slider',pos:[9,3],facing:'E'}
-    ],[rod('r1','crank','lever'),rod('r2','lever','slider'),{id:'spring',type:'spring',from:{partId:'spring-anchor',pin:'anchor'},to:{partId:'lever',pin:'input'}}])
+      {id:'lever',type:'lever',pos:[6,5],facing:'N'}
+    ],[shaft('drive','motor','crank'),rod('r1','crank','lever'),rod('r2','lever','pump-piston'),{id:'spring',type:'spring',from:{partId:'spring-anchor',pin:'anchor'},to:{partId:'lever',pin:'input'}}])
   ],
   '2.4':[
     REFERENCE_SOLUTIONS['2.4']!,

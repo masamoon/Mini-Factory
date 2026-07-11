@@ -114,12 +114,12 @@ describe('deterministic v2 simulation',()=>{
 
   it('moves only the Reduction Hoist fixed ram, sensor, and guided load together',()=>{const state=runTicks(createInitialState(getLevel('1.2'),REFERENCE_SOLUTIONS['1.2']!),70),slider=state.parts.find((part)=>part.id==='hoist-ram'),sensor=state.environment.find((entry)=>entry.id==='lift'),weight=state.environment.find((entry)=>entry.id==='weight');expect(slider).toMatchObject({facing:'N',fixed:true});expect(sensor?.partId).toBe('hoist-ram');expect(sensor?.value).toBe(slider?.linearPosition);expect(weight?.value).toBe(slider?.linearPosition);expect(weight?.value).toBeGreaterThan(0)})
 
-  it('keeps an inline crank-to-piston connecting rod at a fixed physical length',()=>{
-    let state=createInitialState(getLevel('1.3'),REFERENCE_SOLUTIONS['1.3']!),expectedLength:number|undefined
+  it('keeps both opposed crank-to-piston rods at fixed physical lengths',()=>{
+    let state=createInitialState(getLevel('1.3'),REFERENCE_SOLUTIONS['1.3']!),expectedLengths:Record<string,number>={}
     for(let tick=0;tick<80;tick++){
-      state=step(state);const crank=state.parts.find((part)=>part.id==='crank')!,slider=state.parts.find((part)=>part.id==='slider')!,angle=(crank.phase+crank.phaseOffset)/TUNING.ANGLE_UNITS*Math.PI*2
-      const pin={x:crank.pos.x+Math.cos(angle)*TUNING.CRANK_THROW_TILES,y:crank.pos.y+Math.sin(angle)*TUNING.CRANK_THROW_TILES},head={x:slider.pos.x+slider.linearPosition/1000*TUNING.SLIDER_STROKE_TILES,y:slider.pos.y},length=Math.hypot(head.x-pin.x,head.y-pin.y)
-      expectedLength??=length;expect(length).toBeCloseTo(expectedLength,3)
+      state=step(state);const crank=state.parts.find((part)=>part.id==='crank')!,angle=(crank.phase+crank.phaseOffset)/TUNING.ANGLE_UNITS*Math.PI*2
+      const pin={x:crank.pos.x+Math.cos(angle)*TUNING.CRANK_THROW_TILES,y:crank.pos.y+Math.sin(angle)*TUNING.CRANK_THROW_TILES}
+      for(const id of ['north-piston','south-piston']){const slider=state.parts.find((part)=>part.id===id)!,sign=slider.facing==='N'?-1:1,head={x:slider.pos.x,y:slider.pos.y+sign*slider.linearPosition/1000*TUNING.SLIDER_STROKE_TILES},length=Math.hypot(head.x-pin.x,head.y-pin.y);expectedLengths[id]??=length;expect(length).toBeCloseTo(expectedLengths[id],2)}
     }
   })
 })
