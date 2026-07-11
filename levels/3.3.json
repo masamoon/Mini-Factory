@@ -1,13 +1,9 @@
 {
-  "id": "3.3", "name": "Traffic", "chapter": 3,
-  "teaches": "airspace and floor are separate layers",
-  "grid": { "w": 12, "h": 9 }, "terrain": [],
-  "fixed": [
-    { "type": "oreNode", "item": "copperOre", "pos": [0,2], "facing": "E" },
-    { "type": "outputPad", "item": "copperOre", "pos": [11,2], "facing": "E", "goalPerMin": 12 },
-    { "type": "oreNode", "item": "copperOre", "pos": [0,6], "facing": "E" },
-    { "type": "smelter", "pos": [4,6], "facing": "E" },
-    { "type": "outputPad", "item": "copperPlate", "pos": [11,6], "facing": "E", "goalPerMin": 12 }
-  ],
-  "allowedVerbs": ["belt", "arm", "launcher", "catcher"], "histogramMetrics": ["tiles", "buildings", "rate"]
+  "id":"3.3","name":"Machine Signature","chapter":3,"teaches":"The client specifies behavior, not a blueprint: alternating upper and lower timing events plus a clockwise service output. Package the timing and power transmission however you like.",
+  "buildHint":"The two timing sensors must fire in order. The service sensor only cares about useful clockwise rotation.",
+  "grid":{"w":13,"h":9},"terrain":[{"type":"rock","tiles":[[4,3],[4,4],[4,5],[8,3],[8,4],[8,5]]}],
+  "fixedParts":[{"id":"motor","type":"motor","pos":[1,4],"facing":"E"}],
+  "environment":[{"id":"event-a","type":"timingSensor","pos":[6,2]},{"id":"event-b","type":"timingSensor","pos":[6,6]},{"id":"service-output","type":"rotarySensor","pos":[11,4]}],
+  "allowedParts":["motor","burner","smallGear","largeGear","shaft","crank","rod","slider","lever","spring","cam","conveyor"],
+  "contract":{"title":"Produce a repeating machine signature","clauses":[{"id":"timing","kind":"sequence","sensorIds":["event-a","event-b"],"cycles":8,"toleranceTicks":3},{"id":"service","kind":"rotate","sensorId":"service-output","turns":10,"direction":1}]}
 }

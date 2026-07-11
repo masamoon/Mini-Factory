@@ -1,0 +1,12 @@
+{
+  "id": "1.3", "name": "Two into one", "chapter": 1,
+  "teaches": "merging and throughput math",
+  "grid": { "w": 9, "h": 9 }, "terrain": [],
+  "fixed": [
+    { "type": "oreNode", "item": "copperOre", "pos": [0,2], "facing": "E" },
+    { "type": "oreNode", "item": "copperOre", "pos": [0,6], "facing": "E" },
+    { "type": "smelter", "pos": [5,4], "facing": "E" },
+    { "type": "outputPad", "item": "copperPlate", "pos": [8,4], "facing": "E", "goalPerMin": 20 }
+  ],
+  "allowedVerbs": ["belt"], "histogramMetrics": ["tiles", "buildings", "rate"]
+}

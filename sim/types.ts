@@ -1,126 +1,176 @@
 export type Direction = 'N' | 'E' | 'S' | 'W'
-export type ItemType = 'copperOre' | 'copperPlate' | 'circuit' | 'tinOre' | 'moltenCopper' | 'emptyMold' | 'castPart'
-export type BuildingType = 'belt' | 'oreNode' | 'outputPad' | 'smelter' | 'assembler' | 'arm' | 'launcher' | 'catcher' | 'fan'
-export type Verb = 'belt' | 'arm' | 'launcher' | 'catcher' | 'fan'
-
 export interface Point { x: number; y: number }
 
-export interface OnBeltLocation { kind: 'onBelt'; tileX: number; tileY: number; progress: number }
-export interface InBufferLocation { kind: 'inBuffer'; buildingId: number; slotIndex: number; buffer: 'input' | 'output' }
-export interface HeldLocation { kind: 'heldByArm'; armId: number }
-export interface OnGroundLocation { kind: 'onGround'; tileX: number; tileY: number }
-export interface AirborneLocation {
-  kind: 'airborne'
-  flight: {
-    start: Point
-    target: Point
-    elapsed: number
-    duration: number
-    crossedFanIds: number[]
-    lastTile: Point
-  }
-}
-export type ItemLocation = OnBeltLocation | InBufferLocation | HeldLocation | AirborneLocation | OnGroundLocation
+export type PartType =
+  | 'motor' | 'burner' | 'smallGear' | 'largeGear' | 'crank'
+  | 'slider' | 'cam' | 'lever' | 'conveyor'
+export type ConnectionType = 'shaft' | 'rod' | 'spring'
+export type Tool = PartType | ConnectionType
+export type ResourceType = 'fuelPellet' | 'blank' | 'stampedPart'
+export type EnvironmentType =
+  | 'itemSource' | 'outputBin' | 'weight' | 'pump' | 'pressDie'
+  | 'rotarySensor' | 'linearSensor' | 'timingSensor' | 'anchor' | 'blocker'
+export type EditorTool = 'select' | Tool | EnvironmentType
+export type PinName = 'axle' | 'pin' | 'input' | 'output' | 'drive' | 'slide' | 'anchor'
 
-export interface Item {
-  id: number
-  type: ItemType
-  mass: number
-  location: ItemLocation
-}
+export interface PinRef { partId: string; pin: PinName }
 
-interface BuildingBase { id: number; type: BuildingType; pos: Point; facing: Direction; fixed: boolean }
-export interface Belt extends BuildingBase { type: 'belt'; mergeCursor: number }
-export interface OreNode extends BuildingBase { type: 'oreNode'; itemType: ItemType; cooldown: number; pattern?: ItemType[]; patternIndex: number }
-export interface OutputPad extends BuildingBase {
-  type: 'outputPad'
-  itemType: ItemType
-  goalPerMin: number
-  countGoal?: number
-  deliveryTicks: number[]
-  totalDelivered: number
-  bestRate: number
-}
-export interface Machine extends BuildingBase {
-  type: 'smelter' | 'assembler'
-  input: number[]
-  output: number[]
-  workTimer: number
-  completedCycles: number
-  starvedTicks: number
-  blockedTicks: number
-  recentCycleTicks: number[]
-}
-export interface ArmPair { source: Point; target: Point }
-export interface Arm extends BuildingBase {
-  type: 'arm'
-  program: ArmPair[]
-  programIndex: number
-  phaseOffset: number
-  heldItemId?: number
-  activePair?: ArmPair
-  stalled: boolean
-  idleBeats: number
-}
-export interface Launcher extends BuildingBase {
-  type: 'launcher'
-  input: number[]
-  landingTile: Point
-  cooldown: number
-}
-export interface Catcher extends BuildingBase { type: 'catcher'; buffer: number[] }
-export interface Fan extends BuildingBase { type: 'fan'; pulsePhase: number; periodTicks: number; activeTicks: number; pulseStrength: number }
-export type Building = Belt | OreNode | OutputPad | Machine | Arm | Launcher | Catcher | Fan
-
-export interface TerrainTile { type: 'rock' | 'chasm' | 'ice'; pos: Point }
-export interface GoalStatus { achievedTicks: number; victory: boolean; victoryTick?: number; steadyStateRate: number }
-export interface Metrics { leaks: number; armStalls: number; tilesUsed: number; buildingsUsed: number; bestRate: number }
-export interface SimState {
-  version: 1
-  levelId: string
-  tick: number
-  width: number
-  height: number
-  terrain: TerrainTile[]
-  buildings: Building[]
-  items: Item[]
-  nextEntityId: number
-  goal: GoalStatus
-  metrics: Metrics
-}
-
-export interface TerrainDescriptor { type: 'rock' | 'chasm' | 'ice'; tiles: [number, number][] }
-export interface FixedDescriptor {
-  type: 'oreNode' | 'outputPad' | 'smelter' | 'assembler' | 'fan'
+export interface PartDescriptor {
+  id: string
+  type: PartType
   pos: [number, number]
   facing?: Direction
-  item?: ItemType
-  goalPerMin?: number
-  countGoal?: number
-  pulsePhase?: number
-  periodTicks?: number
-  activeTicks?: number
+  path?: [number, number][]
+  mountedOn?: string
+  phaseOffset?: number
 }
+
+export interface ConnectionDescriptor {
+  id: string
+  type: ConnectionType
+  from: PinRef
+  to: PinRef
+  path?: [number, number][]
+}
+
+export interface EnvironmentDescriptor {
+  id: string
+  type: EnvironmentType
+  pos: [number, number]
+  facing?: Direction
+  resource?: ResourceType
+  periodTicks?: number
+  load?: number
+  pressure?: number
+}
+
+export type ContractClause =
+  | { id: string; kind: 'rotate'; sensorId: string; turns: number; direction?: 1 | -1 }
+  | { id: string; kind: 'lift'; sensorId: string; position: number; holdTicks: number }
+  | { id: string; kind: 'strokes'; sensorId: string; count: number }
+  | { id: string; kind: 'pump'; pumpId: string; cycles: number; pressure: number; holdTicks?: number }
+  | { id: string; kind: 'sequence'; sensorIds: string[]; cycles: number; toleranceTicks: number }
+  | { id: string; kind: 'process'; count: number }
+  | { id: string; kind: 'deliver'; binId: string; resource: ResourceType; count: number }
+  | { id: string; kind: 'sustain'; sensorId: string; ticks: number }
+
+export interface ContractDefinition { title: string; clauses: ContractClause[] }
+
+export interface SolutionDescriptor {
+  v: 2
+  levelId: string
+  parts: PartDescriptor[]
+  connections: ConnectionDescriptor[]
+  fixtures?: EnvironmentDescriptor[]
+}
+
 export interface LevelDefinition {
   id: string
+  revision?: number
   name: string
   chapter: number
   teaches: string
+  buildHint?: string
   grid: { w: number; h: number }
-  terrain: TerrainDescriptor[]
-  fixed: FixedDescriptor[]
-  allowedVerbs: Verb[]
-  unlocksOnVictory?: Verb[]
-  histogramMetrics: ('tiles' | 'buildings' | 'rate' | 'idleBeats')[]
+  terrain: Array<{ type: 'rock'; tiles: [number, number][] }>
+  fixedParts: PartDescriptor[]
+  environment: EnvironmentDescriptor[]
+  allowedParts: Tool[]
+  unlocksOnVictory?: Tool[]
+  contract?: ContractDefinition
+  workshop?: boolean
   prebuilt?: SolutionDescriptor
 }
 
-export interface PlacementDescriptor {
-  type: Verb | 'smelter' | 'assembler'
-  pos: [number, number]
-  facing?: Direction
-  landingTile?: [number, number]
-  program?: Array<[[number, number], [number, number]]>
-  phaseOffset?: number
+export type JamReason = 'overloaded' | 'ratio-conflict' | 'blocked' | 'collision' | 'unreachable-rod'
+
+export interface PartState {
+  id: string
+  type: PartType
+  pos: Point
+  facing: Direction
+  path: Point[]
+  mountedOn?: string
+  phaseOffset: number
+  fixed: boolean
+  powered: boolean
+  direction: 1 | -1
+  speed: number
+  phase: number
+  torqueAvailable: number
+  torqueDemand: number
+  jamReason?: JamReason
+  linearPosition: number
+  previousLinearPosition: number
+  completedCycles: number
+  fuelTicks: number
+  buffer: string[]
 }
-export interface SolutionDescriptor { v: 1; levelId: string; placements: PlacementDescriptor[] }
+
+export interface ConnectionState {
+  id: string
+  type: ConnectionType
+  from: PinRef
+  to: PinRef
+  path: Point[]
+  active: boolean
+  jamReason?: JamReason
+}
+
+export type ResourceLocation =
+  | { kind: 'onConveyor'; partId: string; pathIndex: number; progress: number }
+  | { kind: 'buffer'; partId: string }
+  | { kind: 'ground'; pos: Point }
+
+export interface ResourceState { id: string; type: ResourceType; mass: number; location: ResourceLocation }
+
+export interface EnvironmentState {
+  id: string
+  type: EnvironmentType
+  pos: Point
+  facing: Direction
+  resource?: ResourceType
+  periodTicks: number
+  cooldown: number
+  load: number
+  pressure: number
+  value: number
+  cycles: number
+  delivered: Record<ResourceType, number>
+  active: boolean
+  lastTriggerTick?: number
+}
+
+export interface ClauseStatus { id: string; current: number; target: number; met: boolean; label: string }
+export interface GoalStatus {
+  victory: boolean
+  victoryTick?: number
+  clauses: ClauseStatus[]
+  sequence: Array<{ sensorId: string; tick: number }>
+  processed: number
+}
+export interface Metrics {
+  partCount: number
+  footprint: number
+  completionTicks: number
+  fuelConsumed: number
+  jamTicks: number
+}
+
+export interface SimState {
+  version: 2
+  levelId: string
+  levelRevision?: number
+  tick: number
+  width: number
+  height: number
+  terrain: Point[]
+  parts: PartState[]
+  connections: ConnectionState[]
+  resources: ResourceState[]
+  environment: EnvironmentState[]
+  nextResourceId: number
+  contract?: ContractDefinition
+  goal: GoalStatus
+  metrics: Metrics
+}

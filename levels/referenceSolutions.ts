@@ -1,108 +1,141 @@
-import type { Direction, PlacementDescriptor, Point, SolutionDescriptor } from '../sim'
+import type { ConnectionDescriptor, PartDescriptor, SolutionDescriptor } from '../sim'
 
-type Tuple = [number, number]
+const solution=(levelId:string,parts:PartDescriptor[],connections:ConnectionDescriptor[]=[]):SolutionDescriptor=>({v:2,levelId,parts,connections})
+const shaft=(id:string,from:string,to:string):ConnectionDescriptor=>({id,type:'shaft',from:{partId:from,pin:'axle'},to:{partId:to,pin:'drive'}})
+const rod=(id:string,from:string,to:string):ConnectionDescriptor=>({id,type:'rod',from:{partId:from,pin:'pin'},to:{partId:to,pin:'slide'}})
 
-function direction(from: Tuple, to: Tuple): Direction {
-  if (to[0] > from[0]) return 'E'
-  if (to[0] < from[0]) return 'W'
-  if (to[1] > from[1]) return 'S'
-  return 'N'
+export const REFERENCE_SOLUTIONS:Record<string,SolutionDescriptor>={
+  '1.1':solution('1.1',[1,2,3,4].map((offset)=>({id:`g${offset}`,type:'smallGear',pos:[1+offset,3]}))),
+  '1.2':solution('1.2',[
+    {id:'small',type:'smallGear',pos:[2,4]},{id:'big',type:'largeGear',pos:[3,3]},
+    {id:'crank',type:'crank',pos:[6,4]},{id:'slider',type:'slider',pos:[7,4],facing:'N'}
+  ],[shaft('axle','big','crank'),rod('lift-rod','crank','slider')]),
+  '1.3':solution('1.3',[
+    {id:'gear',type:'smallGear',pos:[2,3]},{id:'crank',type:'crank',pos:[2,3],mountedOn:'gear'},{id:'slider',type:'slider',pos:[6,3],facing:'E'}
+  ],[rod('stroke-rod','crank','slider')]),
+  '1.4':solution('1.4',[
+    {id:'lever',type:'lever',pos:[5,3],facing:'E'},{id:'slider',type:'slider',pos:[9,3],facing:'E'}
+  ],[
+    rod('input-rod','crank','lever'),rod('pump-rod','lever','slider'),
+    {id:'return',type:'spring',from:{partId:'spring-anchor',pin:'anchor'},to:{partId:'lever',pin:'input'}}
+  ]),
+  '2.1':solution('2.1',[
+    {id:'gear',type:'smallGear',pos:[2,2]},
+    {id:'cam-a',type:'cam',pos:[5,2],phaseOffset:0},
+    {id:'cam-b',type:'cam',pos:[7,2],phaseOffset:360}
+  ],[shaft('camshaft-a','gear','cam-a'),shaft('camshaft-b','cam-a','cam-b')]),
+  '2.2':solution('2.2',[
+    {id:'gear',type:'smallGear',pos:[2,5]},{id:'cam',type:'cam',pos:[5,5]},
+    {id:'ram',type:'slider',pos:[5,3],facing:'N'},
+    {id:'line',type:'conveyor',pos:[1,2],path:[[1,2],[2,2],[3,2],[4,2],[5,2],[6,2],[7,2]]}
+  ],[shaft('line-drive','motor','line'),shaft('cam-drive','gear','cam'),rod('press-rod','cam','ram')]),
+  '2.3':solution('2.3',[
+    {id:'fuel-line',type:'conveyor',pos:[1,1],path:[[1,1],[2,1],[3,1],[4,1],[5,1],[6,1]]},
+    ...[2,3,4,5].map((y)=>({id:`drive-${y}`,type:'smallGear' as const,pos:[7,y] as [number,number]}))
+  ],[shaft('starter-drive','starter','fuel-line')]),
+  '2.4':solution('2.4',[
+    {id:'fuel-line',type:'conveyor',pos:[1,1],path:[[1,1],[2,1],[3,1],[4,1],[5,1]]},
+    {id:'drive-a',type:'smallGear',pos:[6,2]},{id:'drive-b',type:'smallGear',pos:[7,2]},
+    {id:'work-line',type:'conveyor',pos:[1,5],path:[[1,5],[2,5],[3,5],[4,5],[5,5],[6,5],[7,5],[8,5],[9,5]]},
+    {id:'cam',type:'cam',pos:[7,3]},{id:'ram',type:'slider',pos:[7,4],facing:'S'}
+  ],[shaft('starter-drive','starter','fuel-line'),shaft('work-drive','drive-b','work-line'),shaft('cam-drive','drive-b','cam'),rod('press-rod','cam','ram')]),
+  '3.1':solution('3.1',[
+    {id:'upper',type:'smallGear',pos:[9,2]},
+    {id:'lower-driver',type:'smallGear',pos:[8,6]},{id:'lower',type:'smallGear',pos:[9,6]}
+  ],[shaft('upper-drive','motor','upper'),shaft('lower-drive','motor','lower-driver')]),
+  '3.2':solution('3.2',[
+    {id:'gear',type:'smallGear',pos:[2,4]},{id:'crank',type:'crank',pos:[5,4]},
+    {id:'north-rocker',type:'lever',pos:[7,2]},{id:'south-rocker',type:'lever',pos:[7,6]},
+    {id:'north-ram',type:'slider',pos:[10,2],facing:'E'},{id:'south-ram',type:'slider',pos:[10,6],facing:'E'}
+  ],[shaft('crank-drive','gear','crank'),rod('north-input','crank','north-rocker'),rod('north-output','north-rocker','north-ram'),rod('south-input','crank','south-rocker'),rod('south-output','south-rocker','south-ram')]),
+  '3.3':solution('3.3',[
+    {id:'gear',type:'smallGear',pos:[2,4]},
+    {id:'cam-a',type:'cam',pos:[6,2],phaseOffset:0},{id:'cam-b',type:'cam',pos:[6,6],phaseOffset:360},
+    {id:'service',type:'smallGear',pos:[11,4]}
+  ],[shaft('timing-a','gear','cam-a'),shaft('timing-b','gear','cam-b'),shaft('service-drive','motor','service')]),
+  '3.4':solution('3.4',[
+    {id:'work-line',type:'conveyor',pos:[1,2],path:[[1,2],[2,2],[3,2],[4,2],[5,2],[6,2],[7,2],[8,2],[9,2],[10,2],[11,2]]},
+    {id:'press-cam',type:'cam',pos:[7,4]},{id:'press-ram',type:'slider',pos:[7,3],facing:'N'},
+    {id:'pump-crank',type:'crank',pos:[6,7]},{id:'pump-ram',type:'slider',pos:[10,7],facing:'E'}
+  ],[shaft('line-drive','motor','work-line'),shaft('press-drive','motor','press-cam'),rod('press-link','press-cam','press-ram'),shaft('pump-drive','motor','pump-crank'),rod('pump-link','pump-crank','pump-ram')]),
+  '4.1':solution('4.1',[
+    {id:'fuel-line',type:'conveyor',pos:[1,1],path:[[1,1],[2,1],[3,1],[4,1],[5,1]]},
+    {id:'upper',type:'smallGear',pos:[11,3]},
+    {id:'lower-driver',type:'smallGear',pos:[10,6]},{id:'lower',type:'smallGear',pos:[11,6]}
+  ],[shaft('starter-drive','starter','fuel-line'),shaft('upper-drive','burner','upper'),shaft('lower-drive','burner','lower-driver')]),
+  '4.2':solution('4.2',[
+    {id:'gear',type:'smallGear',pos:[2,4]},
+    {id:'north-cam',type:'cam',pos:[6,3]},{id:'south-cam',type:'cam',pos:[6,5]},
+    {id:'north-ram',type:'slider',pos:[10,2],facing:'N'},{id:'south-ram',type:'slider',pos:[10,6],facing:'S'}
+  ],[shaft('north-drive','gear','north-cam'),shaft('south-drive','gear','south-cam'),rod('north-link','north-cam','north-ram'),rod('south-link','south-cam','south-ram')]),
+  '4.3':solution('4.3',[
+    {id:'north-line',type:'conveyor',pos:[1,2],path:[[1,2],[2,2],[3,2],[4,2],[5,2],[6,2],[7,2],[8,2],[9,2],[10,2],[11,2]]},
+    {id:'north-cam',type:'cam',pos:[6,3]},{id:'north-ram',type:'slider',pos:[6,2],facing:'N'},
+    {id:'south-line',type:'conveyor',pos:[1,7],path:[[1,7],[2,7],[3,7],[4,7],[5,7],[6,7],[7,7],[8,7],[9,7],[10,7],[11,7]]},
+    {id:'south-cam',type:'cam',pos:[6,6]},{id:'south-ram',type:'slider',pos:[6,7],facing:'S'}
+  ],[shaft('north-feed','north-motor','north-line'),shaft('north-drive','north-motor','north-cam'),rod('north-link','north-cam','north-ram'),shaft('south-feed','south-motor','south-line'),shaft('south-drive','south-motor','south-cam'),rod('south-link','south-cam','south-ram')]),
+  '4.4':solution('4.4',[
+    {id:'fuel-line',type:'conveyor',pos:[1,1],path:[[1,1],[2,1],[3,1],[4,1],[5,1]]},
+    {id:'work-line',type:'conveyor',pos:[1,7],path:[[1,7],[2,7],[3,7],[4,7],[5,7],[6,7],[7,7],[8,7],[9,7],[10,7],[11,7],[12,7]]},
+    {id:'press-cam',type:'cam',pos:[7,5]},{id:'press-ram',type:'slider',pos:[7,6],facing:'S'},
+    {id:'pump-crank',type:'crank',pos:[8,3]},{id:'pump-ram',type:'slider',pos:[11,3],facing:'E'},
+    {id:'service',type:'smallGear',pos:[10,9]}
+  ],[shaft('starter-drive','starter','fuel-line'),shaft('work-drive','burner','work-line'),shaft('press-drive','burner','press-cam'),rod('press-link','press-cam','press-ram'),shaft('pump-drive','burner','pump-crank'),rod('pump-link','pump-crank','pump-ram'),shaft('service-drive','burner','service')])
 }
 
-/** Expands an orthogonal polyline into one descriptor per belt tile. */
-export function beltLine(points: Tuple[], finalFacing?: Direction): PlacementDescriptor[] {
-  const expanded: Tuple[] = []
-  for (let segment = 0; segment < points.length - 1; segment++) {
-    const from = points[segment]!; const to = points[segment + 1]!
-    const dx = Math.sign(to[0] - from[0]); const dy = Math.sign(to[1] - from[1])
-    let x = from[0]; let y = from[1]
-    if (!expanded.some(([px, py]) => px === x && py === y)) expanded.push([x, y])
-    while (x !== to[0] || y !== to[1]) { x += dx; y += dy; if (!expanded.some(([px, py]) => px === x && py === y)) expanded.push([x, y]) }
-  }
-  return expanded.map((pos, index) => ({ type: 'belt', pos, facing: expanded[index + 1] ? direction(pos, expanded[index + 1]!) : finalFacing ?? 'E' }))
+export const CAPSTONE_ALTERNATIVES:Record<string,SolutionDescriptor[]>={
+  '1.4':[
+    REFERENCE_SOLUTIONS['1.4']!,
+    solution('1.4',[
+      {id:'lever',type:'lever',pos:[4,2],facing:'S'},{id:'slider',type:'slider',pos:[9,3],facing:'E'}
+    ],[rod('r1','crank','lever'),rod('r2','lever','slider'),{id:'spring',type:'spring',from:{partId:'spring-anchor',pin:'anchor'},to:{partId:'lever',pin:'input'}}]),
+    solution('1.4',[
+      {id:'lever',type:'lever',pos:[5,5],facing:'N'},{id:'slider',type:'slider',pos:[9,3],facing:'E'}
+    ],[rod('r1','crank','lever'),rod('r2','lever','slider'),{id:'spring',type:'spring',from:{partId:'spring-anchor',pin:'anchor'},to:{partId:'lever',pin:'input'}}])
+  ],
+  '2.4':[
+    REFERENCE_SOLUTIONS['2.4']!,
+    solution('2.4',[
+      {id:'fuel-line',type:'conveyor',pos:[1,1],path:[[1,1],[2,1],[3,1],[4,1],[5,1]]},
+      {id:'reduction',type:'largeGear',pos:[7,1]},
+      {id:'work-line',type:'conveyor',pos:[1,5],path:[[1,5],[2,5],[3,5],[4,5],[5,5],[6,5],[7,5],[8,5],[9,5]]},
+      {id:'cam',type:'cam',pos:[8,3]},{id:'ram',type:'slider',pos:[7,4],facing:'S'}
+    ],[shaft('starter-drive','starter','fuel-line'),shaft('work-drive','reduction','work-line'),shaft('cam-drive','reduction','cam'),rod('press-rod','cam','ram')]),
+    solution('2.4',[
+      {id:'fuel-line',type:'conveyor',pos:[1,1],path:[[1,1],[2,1],[3,1],[4,1],[5,1]]},
+      {id:'vertical-a',type:'smallGear',pos:[6,2]},{id:'vertical-b',type:'smallGear',pos:[6,3]},
+      {id:'work-line',type:'conveyor',pos:[1,5],path:[[1,5],[2,5],[3,5],[4,5],[5,5],[6,5],[7,5],[8,5],[9,5]]},
+      {id:'cam',type:'cam',pos:[6,4],phaseOffset:180},{id:'ram',type:'slider',pos:[7,4],facing:'S'}
+    ],[shaft('starter-drive','starter','fuel-line'),shaft('work-drive','vertical-b','work-line'),shaft('cam-drive','vertical-b','cam'),rod('press-rod','cam','ram')])
+  ],
+  '3.4':[
+    REFERENCE_SOLUTIONS['3.4']!,
+    solution('3.4',[
+      {id:'work-line',type:'conveyor',pos:[1,2],path:[[1,2],[2,2],[3,2],[4,2],[5,2],[6,2],[7,2],[8,2],[9,2],[10,2],[11,2]]},
+      {id:'press-cam',type:'cam',pos:[6,3]},{id:'press-ram',type:'slider',pos:[7,3],facing:'N'},
+      {id:'pump-crank',type:'crank',pos:[7,7]},{id:'pump-ram',type:'slider',pos:[10,7],facing:'E'}
+    ],[shaft('line-drive','motor','work-line'),shaft('press-drive','motor','press-cam'),rod('press-link','press-cam','press-ram'),shaft('pump-drive','motor','pump-crank'),rod('pump-link','pump-crank','pump-ram')]),
+    solution('3.4',[
+      {id:'work-line',type:'conveyor',pos:[1,2],path:[[1,2],[2,2],[3,2],[4,2],[5,2],[6,2],[7,2],[8,2],[9,2],[10,2],[11,2]]},
+      {id:'press-cam',type:'cam',pos:[7,4],phaseOffset:360},{id:'press-ram',type:'slider',pos:[7,3],facing:'N'},
+      {id:'pump-crank',type:'crank',pos:[5,7]},{id:'pump-rocker',type:'lever',pos:[8,7]},{id:'pump-ram',type:'slider',pos:[10,7],facing:'E'}
+    ],[shaft('line-drive','motor','work-line'),shaft('press-drive','motor','press-cam'),rod('press-link','press-cam','press-ram'),shaft('pump-drive','motor','pump-crank'),rod('pump-in','pump-crank','pump-rocker'),rod('pump-out','pump-rocker','pump-ram')])
+  ],
+  '4.4':[
+    REFERENCE_SOLUTIONS['4.4']!,
+    solution('4.4',[
+      {id:'fuel-line',type:'conveyor',pos:[1,1],path:[[1,1],[2,1],[3,1],[4,1],[5,1]]},
+      {id:'work-line',type:'conveyor',pos:[1,7],path:[[1,7],[2,7],[3,7],[4,7],[5,7],[6,7],[7,7],[8,7],[9,7],[10,7],[11,7],[12,7]]},
+      {id:'press-cam',type:'cam',pos:[8,6]},{id:'press-ram',type:'slider',pos:[7,6],facing:'S'},
+      {id:'pump-crank',type:'crank',pos:[7,3]},{id:'pump-ram',type:'slider',pos:[11,3],facing:'E'},
+      {id:'service',type:'largeGear',pos:[9,8]}
+    ],[shaft('starter-drive','starter','fuel-line'),shaft('work-drive','burner','work-line'),shaft('press-drive','burner','press-cam'),rod('press-link','press-cam','press-ram'),shaft('pump-drive','burner','pump-crank'),rod('pump-link','pump-crank','pump-ram'),shaft('service-drive','burner','service')]),
+    solution('4.4',[
+      {id:'fuel-line',type:'conveyor',pos:[1,1],path:[[1,1],[2,1],[3,1],[4,1],[5,1]]},
+      {id:'work-line',type:'conveyor',pos:[1,7],path:[[1,7],[2,7],[3,7],[4,7],[5,7],[6,7],[7,7],[8,7],[9,7],[10,7],[11,7],[12,7]]},
+      {id:'press-cam',type:'cam',pos:[6,5]},{id:'press-rocker',type:'lever',pos:[6,6]},{id:'press-ram',type:'slider',pos:[7,6],facing:'S'},
+      {id:'pump-crank',type:'crank',pos:[8,2]},{id:'pump-rocker',type:'lever',pos:[9,3]},{id:'pump-ram',type:'slider',pos:[11,3],facing:'E'},
+      {id:'service',type:'smallGear',pos:[10,9]}
+    ],[shaft('starter-drive','starter','fuel-line'),shaft('work-drive','burner','work-line'),shaft('press-drive','burner','press-cam'),rod('press-in','press-cam','press-rocker'),rod('press-out','press-rocker','press-ram'),shaft('pump-drive','burner','pump-crank'),rod('pump-in','pump-crank','pump-rocker'),rod('pump-out','pump-rocker','pump-ram'),shaft('service-drive','burner','service')])
+  ]
 }
-
-const solution = (levelId: string, placements: PlacementDescriptor[]): SolutionDescriptor => ({ v: 1, levelId, placements })
-
-export const REFERENCE_SOLUTIONS: Record<string, SolutionDescriptor> = {
-  '1.1': solution('1.1', beltLine([[1,3],[7,3]], 'E')),
-  '1.2': solution('1.2', [
-    ...beltLine([[1,3],[3,3],[3,2]], 'E'),
-    ...beltLine([[5,2],[7,2]], 'E')
-  ]),
-  '1.3': solution('1.3', [
-    ...beltLine([[1,2],[3,2],[3,4]], 'E'),
-    ...beltLine([[1,6],[3,6],[3,5]], 'N'),
-    { type: 'belt', pos: [4,4], facing: 'E' },
-    ...beltLine([[6,4],[7,4]], 'E')
-  ]),
-  '1.4': solution('1.4', [
-    ...beltLine([[1,3],[1,2],[3,2]], 'S'),
-    ...beltLine([[3,4],[3,5],[6,5],[6,3],[9,3]], 'E'),
-    ...beltLine([[1,7],[1,10],[8,10],[8,7],[9,7]], 'E')
-  ]),
-  '2.1': solution('2.1', [
-    ...beltLine([[1,3],[2,3]], 'E'),
-    { type: 'arm', pos: [3,3], program: [[[2,3],[5,3]]], phaseOffset: 0 },
-    ...beltLine([[5,3],[7,3]], 'E')
-  ]),
-  '2.2': solution('2.2', [
-    ...beltLine([[1,3],[1,2],[3,2]], 'S'),
-    ...beltLine([[3,4],[3,5],[6,5],[6,3],[9,3]], 'E'),
-    ...beltLine([[1,7],[1,10],[8,10],[8,7],[9,7]], 'E')
-  ]),
-  '2.3': solution('2.3', [
-    ...beltLine([[1,4],[4,4]], 'E'),
-    { type: 'arm', pos: [5,4], program: [[[4,4],[6,3]],[[4,4],[6,5]]] },
-    ...beltLine([[7,3],[8,3],[8,4],[9,4]], 'E'),
-    ...beltLine([[7,5],[8,5]], 'N')
-  ]),
-  '2.4': solution('2.4', [
-    ...beltLine([[1,3],[6,3]], 'E'), ...beltLine([[8,3],[8,3]], 'E')
-  ]),
-  '3.1': solution('3.1', [
-    ...beltLine([[1,3],[2,3]], 'E'),
-    { type: 'launcher', pos: [3,3], facing: 'E', landingTile: [7,3] },
-    ...beltLine([[7,3],[9,3]], 'E')
-  ]),
-  '3.2': solution('3.2', [
-    ...beltLine([[1,3],[2,3]], 'E'),
-    { type: 'launcher', pos: [3,3], facing: 'E', landingTile: [7,3] },
-    { type: 'catcher', pos: [7,3], facing: 'E' },
-    ...beltLine([[8,3],[9,3]], 'E')
-  ]),
-  '3.3': solution('3.3', [
-    ...beltLine([[1,2],[10,2]], 'E'),
-    ...beltLine([[1,6],[3,6]], 'E'),
-    { type: 'belt', pos: [5,6], facing: 'E' },
-    { type: 'launcher', pos: [6,6], facing: 'E', landingTile: [8,6] },
-    { type: 'catcher', pos: [8,6], facing: 'E' },
-    ...beltLine([[9,6],[10,6]], 'E')
-  ]),
-  '3.4': solution('3.4', [
-    ...beltLine([[1,4],[2,4]], 'E'),
-    ...beltLine([[4,4],[4,5],[5,5]], 'N'),
-    { type: 'arm', pos: [2,5], program: [[[2,4],[3,6]]], phaseOffset: 1 },
-    { type: 'belt', pos: [4,6], facing: 'E' },
-    { type: 'belt', pos: [5,6], facing: 'N' },
-    { type: 'belt', pos: [5,3], facing: 'N' },
-    { type: 'launcher', pos: [5,2], facing: 'N', landingTile: [10,3] },
-    { type: 'catcher', pos: [10,3], facing: 'E' },
-    { type: 'belt', pos: [11,3], facing: 'E' }
-  ])
-}
-
-export type CrosswindsSchool = 'ground' | 'timing' | 'aim-off' | 'unclassified'
-
-export function classifyCrosswinds(descriptor: SolutionDescriptor): CrosswindsSchool {
-  if (descriptor.levelId !== '3.4') return 'unclassified'
-  const usesStrip = descriptor.placements.some((placement) => placement.pos[0] >= 6 && placement.pos[0] <= 7 && placement.pos[1] === 3 && placement.type !== 'launcher')
-  if (usesStrip || descriptor.placements.filter((placement) => placement.type === 'arm').length >= 2) return 'ground'
-  const launchers = descriptor.placements.filter((placement) => placement.type === 'launcher')
-  const gatesLaunch = descriptor.placements.some((placement) => placement.type === 'arm' && placement.program?.some((pair) => launchers.some((launcher) => pair[1][0] === launcher.pos[0] && pair[1][1] === launcher.pos[1])))
-  if (gatesLaunch) return 'timing'
-  if (launchers.some((launcher) => launcher.landingTile && launcher.landingTile[1] > 3)) return 'aim-off'
-  return 'unclassified'
-}
-
-export function placementPoint(placement: PlacementDescriptor): Point { return { x: placement.pos[0], y: placement.pos[1] } }

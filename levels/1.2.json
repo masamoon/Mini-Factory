@@ -1,11 +1,8 @@
 {
-  "id": "1.2", "name": "The smelter", "chapter": 1,
-  "teaches": "machines have sides and belts snap to them",
-  "grid": { "w": 9, "h": 7 }, "terrain": [],
-  "fixed": [
-    { "type": "oreNode", "item": "copperOre", "pos": [0,3], "facing": "E" },
-    { "type": "smelter", "pos": [4,2], "facing": "E" },
-    { "type": "outputPad", "item": "copperPlate", "pos": [8,2], "facing": "E", "goalPerMin": 10 }
-  ],
-  "allowedVerbs": ["belt"], "histogramMetrics": ["tiles", "buildings", "rate"]
+  "id":"1.2","revision":2,"name":"Reduction Hoist","chapter":1,"teaches":"Build a reduction drive for a guided hoist ram. A large gear turns more slowly but provides the torque needed to raise an industrial load.",
+  "grid":{"w":10,"h":8},"terrain":[],
+  "fixedParts":[{"id":"motor","type":"motor","pos":[1,4],"facing":"E"}],
+  "environment":[{"id":"lift","type":"linearSensor","pos":[7,3],"facing":"N"},{"id":"weight","type":"weight","pos":[7,3],"facing":"N","load":30}],
+  "allowedParts":["smallGear","largeGear","shaft","crank","rod","slider"],"unlocksOnVictory":["crank","rod","slider"],
+  "contract":{"title":"Raise the guided load and hold it for three seconds","clauses":[{"id":"lift-hold","kind":"lift","sensorId":"lift","position":800,"holdTicks":30}]}
 }

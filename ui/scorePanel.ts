@@ -1,24 +1,14 @@
-import { histogramFor } from '../meta/histograms'
 import type { SimState } from '../sim'
 
-function histogramRow(label: string, values: number[], player: number, lowerBetter: boolean): string {
-  const max = Math.max(player, ...values, 1); const buckets = 12
-  const counts = Array.from({ length: buckets }, () => 0)
-  for (const value of values) counts[Math.min(buckets - 1, Math.floor((value / max) * (buckets - 1)))]!++
-  const peak = Math.max(...counts, 1); const dot = Math.min(buckets - 1, Math.floor((player / max) * (buckets - 1)))
-  return `<div class="hist-row"><div class="hist-label"><span>${label}</span><strong>${player}${lowerBetter ? '' : '/min'}</strong></div><div class="hist-bars" aria-label="${label} distribution">${counts.map((count,index)=>`<i style="height:${Math.max(8,(count/peak)*100)}%" class="${index===dot?'player-dot':''}"></i>`).join('')}</div></div>`
-}
-
-export function showScorePanel(host: HTMLElement, state: SimState, firstVictory: boolean, onClose: () => void): void {
-  const seeds = histogramFor(state.levelId)
-  host.innerHTML = `<section class="score-sheet" aria-label="Victory scores">
-    <div class="score-kicker">${firstVictory ? 'Factory online' : 'Personal best updated'}</div>
-    <h2>Your machine found its rhythm.</h2>
-    ${histogramRow('Tiles used', seeds.tiles, state.metrics.tilesUsed, true)}
-    ${histogramRow('Buildings', seeds.buildings, state.metrics.buildingsUsed, true)}
-    ${histogramRow('Best rate', seeds.rate, state.metrics.bestRate, false)}
-    <p class="score-note">The brass dot is you. The bars are first solutions from other builders.</p>
-    <button class="primary-button" data-close-score>Keep watching</button>
+export function showScorePanel(host:HTMLElement,state:SimState,firstVictory:boolean,onClose:()=>void,onNext?:()=>void):void{
+  const metrics=state.metrics
+  host.innerHTML=`<section class="score-sheet" aria-label="Contract complete">
+    <div class="score-kicker">${firstVictory?'Machine accepted':'Personal best updated'}</div>
+    <h2>Your mechanism does the work.</h2>
+    <div class="metric-grid"><div><span>Parts</span><strong>${metrics.partCount}</strong></div><div><span>Footprint</span><strong>${metrics.footprint}</strong></div><div><span>Time</span><strong>${(metrics.completionTicks/10).toFixed(1)}s</strong></div><div><span>Fuel</span><strong>${metrics.fuelConsumed}</strong></div><div><span>Jam time</span><strong>${(metrics.jamTicks/10).toFixed(1)}s</strong></div></div>
+    <p class="score-note">The contract is the finish line. Compactness, speed, fuel, and smooth running are yours to improve.</p>
+    <div class="score-actions ${onNext?'':'single'}"><button class="secondary-button" data-close-score>Keep watching</button>${onNext?'<button class="primary-button" data-next-contract>Next contract</button>':''}</div>
   </section>`
-  host.classList.add('visible'); host.querySelector<HTMLButtonElement>('[data-close-score]')?.addEventListener('click', () => { host.classList.remove('visible'); onClose() })
+  host.classList.add('visible');host.querySelector<HTMLButtonElement>('[data-close-score]')?.addEventListener('click',()=>{host.classList.remove('visible');onClose()})
+  host.querySelector<HTMLButtonElement>('[data-next-contract]')?.addEventListener('click',()=>{host.classList.remove('visible');onNext?.()})
 }

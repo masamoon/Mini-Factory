@@ -1,12 +1,13 @@
 {
-  "id": "2.4", "name": "Duet", "chapter": 2,
-  "teaches": "phase offsets and choreography",
-  "grid": { "w": 10, "h": 8 },
-  "terrain": [{ "type": "rock", "tiles": [[4,1],[4,6],[5,1],[5,6]] }],
-  "fixed": [
-    { "type": "oreNode", "item": "copperOre", "pos": [0,3], "facing": "E" },
-    { "type": "smelter", "pos": [7,3], "facing": "E" },
-    { "type": "outputPad", "item": "copperPlate", "pos": [9,3], "facing": "E", "goalPerMin": 20 }
+  "id":"2.4","name":"Factory Heart","chapter":2,"teaches":"Build an integrated power press: a fuel-fed combustion drive turns a geared output, a timed camshaft operates the ram, and a driven feed line carries work through the die.",
+  "grid":{"w":12,"h":9},"terrain":[],
+  "fixedParts":[{"id":"starter","type":"motor","pos":[1,3],"facing":"E"},{"id":"burner","type":"burner","pos":[6,1],"facing":"S"}],
+  "environment":[
+    {"id":"fuel-source","type":"itemSource","pos":[0,1],"facing":"E","resource":"fuelPellet","periodTicks":18},
+    {"id":"blank-source","type":"itemSource","pos":[0,5],"facing":"E","resource":"blank","periodTicks":18},
+    {"id":"die","type":"pressDie","pos":[7,5],"load":12},
+    {"id":"bin","type":"outputBin","pos":[10,5]}
   ],
-  "allowedVerbs": ["belt", "arm"], "unlocksOnVictory": ["launcher"], "histogramMetrics": ["tiles", "buildings", "rate", "idleBeats"]
+  "allowedParts":["motor","burner","smallGear","largeGear","shaft","crank","rod","slider","lever","spring","cam","conveyor"],
+  "contract":{"title":"Commission an integrated, fuel-fed power press","clauses":[{"id":"stamp","kind":"process","count":8},{"id":"deliver","kind":"deliver","binId":"bin","resource":"stampedPart","count":8}]}
 }

@@ -1,371 +1,274 @@
 import { TUNING } from './config'
-import { connectedInputBelts, connectedOutputBelt } from './connectivity'
-import { add, integerLerp, pointKey, samePoint } from './geometry'
-import { itemMass } from './state'
+import { add, manhattan, samePoint } from './geometry'
+import { gearGeometry, partFootprint, ROTARY_TYPES } from './parts'
 import type {
-  Arm, ArmPair, Belt, Building, Catcher, Fan, Item, ItemType, Launcher,
-  Machine, OutputPad, Point, SimState
+  ClauseStatus, ConnectionState, ContractClause, Direction, EnvironmentState, JamReason,
+  PartState, Point, ResourceState, ResourceType, SimState
 } from './types'
 
-function cloneState(source: SimState): SimState {
-  return {
-    ...source,
-    terrain: source.terrain.map((tile) => ({ ...tile, pos: { ...tile.pos } })),
-    buildings: source.buildings.map((building) => {
-      const copy = { ...building, pos: { ...building.pos } } as Building
-      if (copy.type === 'outputPad') copy.deliveryTicks = [...copy.deliveryTicks]
-      if (copy.type === 'smelter' || copy.type === 'assembler') {
-        copy.input = [...copy.input]; copy.output = [...copy.output]; copy.recentCycleTicks = [...copy.recentCycleTicks]
-      }
-      if (copy.type === 'arm') {
-        copy.program = copy.program.map((pair) => ({ source: { ...pair.source }, target: { ...pair.target } }))
-        if (copy.activePair) copy.activePair = { source: { ...copy.activePair.source }, target: { ...copy.activePair.target } }
-      }
-      if (copy.type === 'launcher') { copy.input = [...copy.input]; copy.landingTile = { ...copy.landingTile } }
-      if (copy.type === 'catcher') copy.buffer = [...copy.buffer]
-      return copy
-    }),
-    items: source.items.map((item) => {
-      const location = item.location.kind === 'airborne'
-        ? { ...item.location, flight: { ...item.location.flight, start: { ...item.location.flight.start }, target: { ...item.location.flight.target }, lastTile: { ...item.location.flight.lastTile }, crossedFanIds: [...item.location.flight.crossedFanIds] } }
-        : { ...item.location }
-      return { ...item, location } as Item
-    }),
-    goal: { ...source.goal }, metrics: { ...source.metrics }
+interface RotaryEdge { a:string; b:string; aToB:(speed:number)=>number; bToA:(speed:number)=>number }
+const RESOURCE_MASS:Record<ResourceType,number>={fuelPellet:1,blank:3,stampedPart:4}
+const partById=(state:SimState,id:string):PartState|undefined=>state.parts.find((part)=>part.id===id)
+const environmentById=(state:SimState,id:string):EnvironmentState|undefined=>state.environment.find((entry)=>entry.id===id)
+const normalizedPhase=(phase:number):number=>((phase%TUNING.ANGLE_UNITS)+TUNING.ANGLE_UNITS)%TUNING.ANGLE_UNITS
+const triangle=(phase:number):number=>{const p=normalizedPhase(phase);return p<=TUNING.ANGLE_UNITS/2?Math.trunc(p*2000/TUNING.ANGLE_UNITS):Math.trunc((TUNING.ANGLE_UNITS-p)*2000/TUNING.ANGLE_UNITS)}
+const sameCell=(a:Point,b:Point):boolean=>a.x===b.x&&a.y===b.y
+
+function rotaryEdges(state:SimState):RotaryEdge[]{
+  const edges:RotaryEdge[]=[]
+  const gears=state.parts.filter((part)=>gearGeometry(part))
+  for(let i=0;i<gears.length;i++)for(let j=i+1;j<gears.length;j++){
+    const a=gears[i]!,b=gears[j]!,ga=gearGeometry(a)!,gb=gearGeometry(b)!
+    const dx=Math.abs(ga.center.x-gb.center.x),dy=Math.abs(ga.center.y-gb.center.y)
+    const target=(ga.radius+gb.radius)**2,actual=dx*dx+dy*dy
+    if(Math.abs(actual-target)>1)continue
+    edges.push({a:a.id,b:b.id,aToB:(speed)=>-Math.trunc(speed*ga.teeth/gb.teeth),bToA:(speed)=>-Math.trunc(speed*gb.teeth/ga.teeth)})
+  }
+  for(const part of state.parts.filter((entry)=>entry.mountedOn))edges.push({a:part.mountedOn!,b:part.id,aToB:(speed)=>speed,bToA:(speed)=>speed})
+  for(const connection of state.connections.filter((entry)=>entry.type==='shaft')){
+    edges.push({a:connection.from.partId,b:connection.to.partId,aToB:(speed)=>speed,bToA:(speed)=>speed})
+  }
+  for(const conveyor of state.parts.filter((part)=>part.type==='conveyor')){const successor=conveyorSuccessor(state,conveyor);if(successor)edges.push({a:conveyor.id,b:successor.id,aToB:(speed)=>speed,bToA:(speed)=>speed})}
+  return edges
+}
+
+function consumeFuel(state:SimState):void{
+  for(const burner of state.parts.filter((part)=>part.type==='burner')){
+    if(burner.fuelTicks>0){burner.fuelTicks--;if(burner.fuelTicks>0)continue}
+    const fuelId=burner.buffer.find((id)=>state.resources.find((resource)=>resource.id===id)?.type==='fuelPellet')
+    if(!fuelId)continue
+    burner.buffer=burner.buffer.filter((id)=>id!==fuelId)
+    state.resources=state.resources.filter((resource)=>resource.id!==fuelId)
+    burner.fuelTicks=TUNING.FUEL_TICKS
+    state.metrics.fuelConsumed++
   }
 }
 
-function buildingsAt(state: SimState, point: Point): Building[] {
-  return state.buildings.filter((building) => samePoint(building.pos, point))
-}
-function buildingAt(state: SimState, point: Point): Building | undefined { return buildingsAt(state, point)[0] }
-function itemById(state: SimState, id: number): Item | undefined { return state.items.find((item) => item.id === id) }
-function removeItem(state: SimState, id: number): void { state.items = state.items.filter((item) => item.id !== id) }
-function beltAt(state: SimState, point: Point): Belt | undefined {
-  const building = buildingAt(state, point)
-  return building?.type === 'belt' ? building : undefined
-}
-function beltItems(state: SimState, point: Point): Item[] {
-  return state.items.filter((item) => item.location.kind === 'onBelt' && item.location.tileX === point.x && item.location.tileY === point.y)
-}
-function beltHasRoom(state: SimState, point: Point, progress = 0): boolean {
-  return beltItems(state, point).every((item) => item.location.kind !== 'onBelt' || Math.abs(item.location.progress - progress) >= TUNING.BELT_MIN_SPACING)
-}
-function nextId(state: SimState): number { return state.nextEntityId++ }
-function createItem(state: SimState, type: ItemType, location: Item['location']): Item {
-  const item = { id: nextId(state), type, mass: itemMass(type), location }
-  state.items.push(item)
-  return item
-}
-
-function spawnPhase(state: SimState): void {
-  for (const node of state.buildings.filter((building) => building.type === 'oreNode').sort((a, b) => a.id - b.id)) {
-    if (node.cooldown > 0) { node.cooldown--; continue }
-    const outputBelt=connectedOutputBelt(state,node.pos,node.facing)
-    if(!outputBelt||!beltHasRoom(state,outputBelt.pos,0))continue
-    const target=outputBelt.pos
-    const type = node.pattern?.[node.patternIndex % node.pattern.length] ?? node.itemType
-    createItem(state, type, { kind: 'onBelt', tileX: target.x, tileY: target.y, progress: 0 })
-    node.patternIndex++
-    node.cooldown = TUNING.ORE_SPAWN_TICKS - 1
-  }
-}
-
-function inputCapacity(machine: Machine): number { return machine.type === 'smelter' ? 2 : 4 }
-function outputCapacity(_machine: Machine): number { return 2 }
-function workTime(machine: Machine): number { return machine.type === 'smelter' ? TUNING.SMELTER_WORK_TICKS : TUNING.ASSEMBLER_WORK_TICKS }
-function recipeInput(machine: Machine): { type: ItemType; count: number; output: ItemType } {
-  return machine.type === 'smelter'
-    ? { type: 'copperOre', count: 1, output: 'copperPlate' }
-    : { type: 'copperPlate', count: 2, output: 'circuit' }
-}
-
-function pullFromInputBelt(state: SimState, building: Machine | Launcher): void {
-  const capacity = building.type === 'launcher' ? 3 : inputCapacity(building)
-  if(building.input.length>=capacity)return
-  const ready=connectedInputBelts(state,building.pos)
-    .flatMap((belt)=>beltItems(state,belt.pos))
-    .filter((item)=>item.location.kind==='onBelt'&&item.location.progress>=TUNING.BELT_PROGRESS_MAX)
-    .sort((a,b)=>a.id-b.id)[0]
-  if(!ready)return
-  building.input.push(ready.id)
-  ready.location = { kind: 'inBuffer', buildingId: building.id, slotIndex: building.input.length - 1, buffer: 'input' }
-}
-
-function emitToOutputBelt(state: SimState, machine: Machine): void {
-  if (!machine.output.length) return
-  const outputBelt=connectedOutputBelt(state,machine.pos,machine.facing)
-  if(!outputBelt||!beltHasRoom(state,outputBelt.pos,0))return
-  const target=outputBelt.pos
-  const id = machine.output.shift()
-  if (id === undefined) return
-  const item = itemById(state, id)
-  if (item) item.location = { kind: 'onBelt', tileX: target.x, tileY: target.y, progress: 0 }
-  machine.output.forEach((itemId, slotIndex) => {
-    const buffered = itemById(state, itemId)
-    if (buffered) buffered.location = { kind: 'inBuffer', buildingId: machine.id, slotIndex, buffer: 'output' }
-  })
-}
-
-function machinePhase(state: SimState): void {
-  for (const machine of state.buildings.filter((building): building is Machine => building.type === 'smelter' || building.type === 'assembler').sort((a, b) => a.id - b.id)) {
-    pullFromInputBelt(state, machine)
-    emitToOutputBelt(state, machine)
-    const recipe = recipeInput(machine)
-    if (machine.workTimer === workTime(machine)) {
-      if (machine.output.length < outputCapacity(machine)) {
-        const product = createItem(state, recipe.output, { kind: 'inBuffer', buildingId: machine.id, slotIndex: machine.output.length, buffer: 'output' })
-        machine.output.push(product.id); machine.workTimer = 0; machine.completedCycles++; machine.recentCycleTicks.push(state.tick)
-      } else machine.blockedTicks++
+function buildRotaryNetworks(state:SimState):Map<string,string>{
+  for(const part of state.parts){part.powered=false;part.speed=0;part.direction=1;part.torqueAvailable=0;part.torqueDemand=0;part.jamReason=undefined}
+  for(const connection of state.connections){connection.active=false;connection.jamReason=undefined}
+  consumeFuel(state)
+  const edges=rotaryEdges(state),rootByPart=new Map<string,string>(),nominalSpeed=new Map<string,number>()
+  const sources=state.parts.filter((part)=>part.type==='motor'||part.type==='burner'&&part.fuelTicks>0).sort((a,b)=>a.id.localeCompare(b.id))
+  for(const source of sources){
+    const speed=source.type==='motor'?TUNING.MOTOR_SPEED:TUNING.BURNER_SPEED
+    const torque=source.type==='motor'?TUNING.MOTOR_TORQUE:TUNING.BURNER_TORQUE
+    const queue:Array<{id:string;speed:number}>=[{id:source.id,speed}]
+    while(queue.length){
+      const next=queue.shift()!,part=partById(state,next.id);if(!part||!ROTARY_TYPES.includes(part.type))continue
+      const previous=nominalSpeed.get(part.id)
+      if(previous!==undefined){
+        if(previous!==next.speed){part.jamReason='ratio-conflict';part.speed=0}
+        continue
+      }
+      nominalSpeed.set(part.id,next.speed);rootByPart.set(part.id,source.id);part.powered=true;part.speed=next.speed;part.direction=next.speed<0?-1:1;part.torqueAvailable=torque
+      for(const edge of edges){
+        if(edge.a===part.id)queue.push({id:edge.b,speed:edge.aToB(next.speed)})
+        else if(edge.b===part.id)queue.push({id:edge.a,speed:edge.bToA(next.speed)})
+      }
     }
-    if (machine.workTimer === 0) {
-      const ingredients = machine.input.map((id) => itemById(state, id)).filter((item): item is Item => item?.type === recipe.type)
-      if (ingredients.length >= recipe.count) {
-        for (const ingredient of ingredients.slice(0, recipe.count)) {
-          machine.input = machine.input.filter((id) => id !== ingredient.id); removeItem(state, ingredient.id)
-        }
-        machine.workTimer = 1; machine.starvedTicks = 0
-      } else machine.starvedTicks++
-    } else if (machine.workTimer < workTime(machine)) machine.workTimer++
-    machine.input.forEach((id, slotIndex) => { const item = itemById(state, id); if (item) item.location = { kind: 'inBuffer', buildingId: machine.id, slotIndex, buffer: 'input' } })
-    machine.recentCycleTicks = machine.recentCycleTicks.filter((tick) => tick > state.tick - Math.trunc(TUNING.RATE_WINDOW / 2))
   }
+  for(const connection of state.connections.filter((entry)=>entry.type==='shaft'))connection.active=Boolean(partById(state,connection.from.partId)?.powered&&partById(state,connection.to.partId)?.powered)
+
+  const demandByRoot=new Map<string,number>(),supplyByRoot=new Map<string,number>()
+  for(const source of sources){const root=rootByPart.get(source.id);if(root)supplyByRoot.set(root,(supplyByRoot.get(root)??0)+(source.type==='motor'?TUNING.MOTOR_TORQUE:TUNING.BURNER_TORQUE))}
+  for(const part of state.parts.filter((entry)=>entry.powered)){
+    const root=rootByPart.get(part.id)!;let demand=part.type==='largeGear'?3:part.type==='conveyor'?Math.max(2,part.path.length):2
+    if(part.type==='conveyor'){const carriedMass=state.resources.filter((resource)=>resource.location.kind==='onConveyor'&&resource.location.partId===part.id).reduce((sum,resource)=>sum+resource.mass,0);demand+=Math.ceil(carriedMass/TUNING.CONVEYOR_MASS_TORQUE_DIVISOR)}
+    demandByRoot.set(root,(demandByRoot.get(root)??0)+demand)
+  }
+  for(const connection of state.connections.filter((entry)=>entry.type==='rod')){
+    const root=rootByPart.get(connection.from.partId);if(!root)continue
+    const target=partById(state,connection.to.partId);if(!target)continue
+    const load=state.environment.filter((entry)=>(sameCell(entry.pos,target.pos)||sameCell(entry.pos,add(target.pos,target.facing)))&&['weight','pump','pressDie'].includes(entry.type)).reduce((sum,entry)=>sum+entry.load,0)
+    demandByRoot.set(root,(demandByRoot.get(root)??0)+Math.max(2,load))
+  }
+  for(const [root,demand] of demandByRoot){
+    const supply=supplyByRoot.get(root)??0
+    const network=state.parts.filter((part)=>rootByPart.get(part.id)===root)
+    const conflict=network.some((part)=>part.jamReason==='ratio-conflict')
+    let multiplier=1000
+    if(conflict||demand>=supply)multiplier=0
+    else if(demand>supply/2)multiplier=Math.max(80,Math.trunc((supply-demand)*2000/supply))
+    for(const part of network){
+      part.torqueAvailable=supply;part.torqueDemand=demand
+      if(multiplier===0){part.speed=0;part.jamReason=part.jamReason??'overloaded'}
+      else part.speed=Math.trunc((nominalSpeed.get(part.id)??0)*multiplier/1000)
+    }
+    if(multiplier===0){const ids=new Set(network.map((part)=>part.id)),reason:JamReason=conflict?'ratio-conflict':'overloaded';for(const connection of state.connections.filter((entry)=>ids.has(entry.from.partId)||ids.has(entry.to.partId))){connection.active=false;connection.jamReason=connection.jamReason??reason}}
+  }
+  return rootByPart
 }
 
-function itemAtPickup(state: SimState, point: Point): Item | undefined {
-  const beltItem = beltItems(state, point).sort((a, b) => {
-    const ap=a.location.kind==='onBelt'?a.location.progress:0,bp=b.location.kind==='onBelt'?b.location.progress:0
-    return bp-ap||a.id-b.id
-  })[0]
-  if (beltItem) return beltItem
-  const ground = state.items.filter((item) => item.location.kind === 'onGround' && item.location.tileX === point.x && item.location.tileY === point.y).sort((a, b) => a.id - b.id)[0]
-  if (ground) return ground
-  const building = buildingAt(state, point)
-  if (building?.type === 'smelter' || building?.type === 'assembler') return itemById(state, building.output[0] ?? -1)
-  if (building?.type === 'catcher') return itemById(state, building.buffer[0] ?? -1)
+function signalFor(part:PartState):number|undefined{
+  if(part.type==='crank')return triangle(part.phase+part.phaseOffset)
+  if(part.type==='cam')return triangle(part.phase+part.phaseOffset)>620?1000:0
+  if(part.type==='slider'||part.type==='lever')return part.linearPosition
   return undefined
 }
 
-function detachItem(state: SimState, item: Item): void {
-  for (const building of state.buildings) {
-    if (building.type === 'smelter' || building.type === 'assembler') { building.input = building.input.filter((id) => id !== item.id); building.output = building.output.filter((id) => id !== item.id) }
-    if (building.type === 'launcher') building.input = building.input.filter((id) => id !== item.id)
-    if (building.type === 'catcher') building.buffer = building.buffer.filter((id) => id !== item.id)
+function markNetworkJam(state:SimState,rootByPart:Map<string,string>,sourceId:string,reason:JamReason):void{
+  const root=rootByPart.get(sourceId);if(!root)return
+  for(const part of state.parts.filter((entry)=>rootByPart.get(entry.id)===root)){part.speed=0;part.jamReason=reason}
+}
+
+function advanceKinematics(state:SimState,rootByPart:Map<string,string>):void{
+  for(const part of state.parts){part.previousLinearPosition=part.linearPosition;if(part.powered&&part.speed)part.phase=normalizedPhase(part.phase+part.speed)}
+  const driven=new Map<string,number>()
+  for(let pass=0;pass<state.parts.length;pass++)for(const connection of state.connections.filter((entry)=>entry.type==='rod')){
+    const from=partById(state,connection.from.partId),to=partById(state,connection.to.partId);if(!from||!to)continue
+    const signal=signalFor(from);if(signal===undefined||(!from.powered&&from.type!=='slider'&&from.type!=='lever'))continue
+    const desired=to.type==='lever'?1000-signal:signal,existing=driven.get(to.id)
+    if(existing!==undefined&&Math.abs(existing-desired)>80){connection.jamReason='collision';markNetworkJam(state,rootByPart,from.id,'collision');continue}
+    driven.set(to.id,desired);to.powered=true;to.linearPosition=desired;connection.active=true
+  }
+  for(const connection of state.connections.filter((entry)=>entry.type==='spring')){
+    const target=[connection.from.partId,connection.to.partId].map((id)=>partById(state,id)).find((part)=>part?.type==='slider'||part?.type==='lever')
+    if(target&&!driven.has(target.id)){target.linearPosition=Math.max(0,target.linearPosition-120);connection.active=true}
+  }
+  for(const part of state.parts.filter((entry)=>entry.type==='slider'||entry.type==='lever'))if(part.previousLinearPosition>760&&part.linearPosition<=240)part.completedCycles++
+
+  const moving=state.parts.filter((part)=>part.type==='slider'&&part.powered&&part.linearPosition>500)
+  for(const slider of moving){
+    const end=add(slider.pos,slider.facing)
+    const blocked=state.terrain.some((point)=>samePoint(point,end))||state.environment.some((entry)=>entry.type==='blocker'&&samePoint(entry.pos,end))
+    if(blocked){slider.jamReason='blocked';markNetworkJam(state,rootByPart,state.connections.find((entry)=>entry.type==='rod'&&entry.to.partId===slider.id)?.from.partId??'','blocked')}
+  }
+  for(let i=0;i<moving.length;i++)for(let j=i+1;j<moving.length;j++){
+    const a=moving[i]!,b=moving[j]!
+    if(samePoint(add(a.pos,a.facing),add(b.pos,b.facing))){a.jamReason='collision';b.jamReason='collision';markNetworkJam(state,rootByPart,state.connections.find((entry)=>entry.to.partId===a.id)?.from.partId??'','collision');markNetworkJam(state,rootByPart,state.connections.find((entry)=>entry.to.partId===b.id)?.from.partId??'','collision')}
   }
 }
 
-function sweptTiles(arm: Arm, pair: ArmPair): Set<string> {
-  return new Set([pointKey(arm.pos), pointKey(pair.source), pointKey(pair.target)])
+function createResource(state:SimState,type:ResourceType,location:ResourceState['location']):void{
+  state.resources.push({id:`r${state.nextResourceId++}`,type,mass:RESOURCE_MASS[type],location})
 }
 
-function setsOverlap(a: Set<string>, b: Set<string>): boolean {
-  for (const value of a) if (b.has(value)) return true
-  return false
+function conveyorExitCell(conveyor:PartState):Point|undefined{
+  const end=conveyor.path.at(-1);if(!end)return
+  const previous=conveyor.path.at(-2);if(previous)return{x:end.x+Math.sign(end.x-previous.x),y:end.y+Math.sign(end.y-previous.y)}
+  return add(end,conveyor.facing)
 }
 
-function canDrop(state: SimState, point: Point): boolean {
-  const target = buildingAt(state, point)
-  if (!target) return !state.items.some((item) => item.location.kind === 'onGround' && item.location.tileX === point.x && item.location.tileY === point.y)
-  if (target.type === 'belt') return beltHasRoom(state, point, 0)
-  if (target.type === 'smelter' || target.type === 'assembler') return target.input.length < inputCapacity(target)
-  if (target.type === 'launcher') return target.input.length < 3
-  if (target.type === 'catcher') return target.buffer.length < TUNING.CATCHER_CAPACITY
-  return target.type === 'outputPad'
+function conveyorSuccessor(state:SimState,conveyor:PartState):PartState|undefined{
+  const exit=conveyorExitCell(conveyor);return exit?state.parts.find((part)=>part.id!==conveyor.id&&part.type==='conveyor'&&part.path[0]&&samePoint(part.path[0],exit)):undefined
 }
 
-function dropHeld(state: SimState, arm: Arm, point: Point): boolean {
-  if (arm.heldItemId === undefined || !canDrop(state, point)) return false
-  const item = itemById(state, arm.heldItemId)
-  if (!item) return false
-  const target = buildingAt(state, point)
-  if (!target) item.location = { kind: 'onGround', tileX: point.x, tileY: point.y }
-  else if (target.type === 'belt') item.location = { kind: 'onBelt', tileX: point.x, tileY: point.y, progress: 0 }
-  else if (target.type === 'smelter' || target.type === 'assembler' || target.type === 'launcher') {
-    target.input.push(item.id); item.location = { kind: 'inBuffer', buildingId: target.id, slotIndex: target.input.length - 1, buffer: 'input' }
-  } else if (target.type === 'catcher') {
-    target.buffer.push(item.id); item.location = { kind: 'inBuffer', buildingId: target.id, slotIndex: target.buffer.length - 1, buffer: 'input' }
-  } else if (target.type === 'outputPad') item.location = { kind: 'inBuffer', buildingId: target.id, slotIndex: 0, buffer: 'input' }
-  arm.heldItemId = undefined; arm.activePair = undefined; arm.programIndex = (arm.programIndex + 1) % Math.max(1, arm.program.length)
-  return true
-}
-
-function armPhase(state: SimState): void {
-  const arms = state.buildings.filter((building): building is Arm => building.type === 'arm').sort((a, b) => a.id - b.id)
-  arms.forEach((arm) => { arm.stalled = false })
-  const starters = arms.filter((arm) => ((state.tick + arm.phaseOffset) % TUNING.BEAT_TICKS) === 0 && arm.heldItemId === undefined && arm.program.length)
-  const candidates = starters.map((arm) => ({ arm, pair: arm.program[arm.programIndex]!, item: itemAtPickup(state, arm.program[arm.programIndex]!.source) }))
-    .filter((entry): entry is { arm: Arm; pair: ArmPair; item: Item } => Boolean(entry.item))
-  const collided = new Set<number>()
-  for (let i = 0; i < candidates.length; i++) for (let j = i + 1; j < candidates.length; j++) {
-    const a = candidates[i]; const b = candidates[j]
-    if (a && b && setsOverlap(sweptTiles(a.arm, a.pair), sweptTiles(b.arm, b.pair))) { collided.add(a.arm.id); collided.add(b.arm.id) }
-  }
-  for (const { arm, pair, item } of candidates) {
-    if (collided.has(arm.id)) { arm.stalled = true; arm.idleBeats++; state.metrics.armStalls++; continue }
-    detachItem(state, item); item.location = { kind: 'heldByArm', armId: arm.id }; arm.heldItemId = item.id; arm.activePair = pair
-  }
-  for (const arm of starters) if (!candidates.some((entry) => entry.arm.id === arm.id)) arm.idleBeats++
-  for (const arm of arms) {
-    const localPhase = (state.tick + arm.phaseOffset) % TUNING.BEAT_TICKS
-    if (localPhase === TUNING.BEAT_TICKS - 1 && arm.activePair && !arm.stalled) dropHeld(state, arm, arm.activePair.target)
-  }
-}
-
-function launcherPhase(state: SimState): void {
-  for (const launcher of state.buildings.filter((building): building is Launcher => building.type === 'launcher').sort((a, b) => a.id - b.id)) {
-    pullFromInputBelt(state, launcher)
-    if (launcher.cooldown > 0) launcher.cooldown--
-    if (launcher.cooldown > 0 || !launcher.input.length) continue
-    const id = launcher.input.shift()
-    if (id === undefined) continue
-    const item = itemById(state, id)
-    if (!item) continue
-    const distance = Math.max(1, Math.max(Math.abs(launcher.landingTile.x - launcher.pos.x), Math.abs(launcher.landingTile.y - launcher.pos.y)))
-    item.location = {
-      kind: 'airborne', flight: {
-        start: { ...launcher.pos }, target: { ...launcher.landingTile }, elapsed: 0,
-        duration: distance * TUNING.FLIGHT_TICKS_PER_TILE, crossedFanIds: [], lastTile: { ...launcher.pos }
-      }
-    }
-    launcher.cooldown = TUNING.LAUNCHER_COOLDOWN
-  }
-}
-
-function fanLane(state: SimState, fan: Fan): Set<string> {
-  const result = new Set<string>(); let point = add(fan.pos, fan.facing)
-  while (point.x >= 0 && point.y >= 0 && point.x < state.width && point.y < state.height) {
-    if (state.terrain.some((tile) => tile.type === 'rock' && samePoint(tile.pos, point)) || buildingAt(state, point)) break
-    result.add(pointKey(point)); point = add(point, fan.facing)
-  }
-  return result
-}
-
-function landAirborne(state: SimState, item: Item): void {
-  if (item.location.kind !== 'airborne') return
-  const point = item.location.flight.target
-  const target = buildingAt(state, point)
-  if (target?.type === 'catcher' && target.buffer.length < TUNING.CATCHER_CAPACITY) {
-    target.buffer.push(item.id); item.location = { kind: 'inBuffer', buildingId: target.id, slotIndex: target.buffer.length - 1, buffer: 'input' }; return
-  }
-  if (target?.type === 'belt' && beltHasRoom(state, point, 0)) { item.location = { kind: 'onBelt', tileX: point.x, tileY: point.y, progress: 0 }; return }
-  if (!target && !state.terrain.some((tile) => tile.type === 'rock' && samePoint(tile.pos, point)) && !state.items.some((other) => other.id !== item.id && other.location.kind === 'onGround' && other.location.tileX === point.x && other.location.tileY === point.y)) {
-    item.location = { kind: 'onGround', tileX: point.x, tileY: point.y }; return
-  }
-  removeItem(state, item.id); state.metrics.leaks++
-}
-
-function airbornePhase(state: SimState): void {
-  const fans = state.buildings.filter((building): building is Fan => building.type === 'fan').sort((a, b) => a.id - b.id)
-  const airborne = state.items.filter((item) => item.location.kind === 'airborne').sort((a, b) => a.id - b.id)
-  for (const item of airborne) {
-    if (item.location.kind !== 'airborne') continue
-    const flight = item.location.flight
-    flight.elapsed++
-    const current = integerLerp(flight.start, flight.target, flight.elapsed, flight.duration)
-    for (const fan of fans) {
-      if (flight.crossedFanIds.includes(fan.id) || !fanLane(state, fan).has(pointKey(current)) || samePoint(current, flight.lastTile)) continue
-      flight.crossedFanIds.push(fan.id)
-      const active = ((state.tick + fan.pulsePhase) % fan.periodTicks) < fan.activeTicks
-      const displacement = Math.max(0, fan.pulseStrength - item.mass)
-      if (active && displacement) flight.target = add(flight.target, fan.facing, displacement)
-    }
-    flight.lastTile = current
-    if (flight.elapsed >= flight.duration) landAirborne(state, item)
-  }
-}
-
-function catcherOutputs(state: SimState): void {
-  for (const catcher of state.buildings.filter((building): building is Catcher => building.type === 'catcher').sort((a, b) => a.id - b.id)) {
-    if (!catcher.buffer.length) continue
-    const outputBelt=connectedOutputBelt(state,catcher.pos,catcher.facing)
-    if(!outputBelt||!beltHasRoom(state,outputBelt.pos,0))continue
-    const target=outputBelt.pos
-    const id = catcher.buffer.shift(); if (id === undefined) continue
-    const item = itemById(state, id); if (item) item.location = { kind: 'onBelt', tileX: target.x, tileY: target.y, progress: 0 }
-  }
-}
-
-function beltPhase(state: SimState): void {
-  catcherOutputs(state)
-  const belts = state.buildings.filter((building): building is Belt => building.type === 'belt').sort((a, b) => a.id - b.id)
-  const transferred = new Set<number>()
-  const arrivals = new Map<number, Array<{ source: Belt; item: Item }>>()
-  for (const source of belts) {
-    const target = beltAt(state, add(source.pos, source.facing)); if (!target) continue
-    const item = beltItems(state, source.pos).filter((candidate) => candidate.location.kind === 'onBelt' && candidate.location.progress >= TUNING.BELT_PROGRESS_MAX).sort((a, b) => a.id - b.id)[0]
-    if (item) { const list = arrivals.get(target.id) ?? []; list.push({ source, item }); arrivals.set(target.id, list) }
-  }
-  for (const target of belts) {
-    const ready = arrivals.get(target.id); if (!ready?.length || !beltHasRoom(state, target.pos, 0)) continue
-    ready.sort((a, b) => a.source.id - b.source.id)
-    const chosen = ready.find((entry) => entry.source.id > target.mergeCursor) ?? ready[0]
-    if (!chosen) continue
-    chosen.item.location = { kind: 'onBelt', tileX: target.pos.x, tileY: target.pos.y, progress: 0 }
-    target.mergeCursor = chosen.source.id; transferred.add(chosen.item.id)
-  }
-  for (const belt of belts) {
-    const items = beltItems(state, belt.pos).sort((a, b) => {
-      const ap = a.location.kind === 'onBelt' ? a.location.progress : 0; const bp = b.location.kind === 'onBelt' ? b.location.progress : 0
-      return bp - ap || a.id - b.id
-    })
-    for (const item of items) {
-      if (transferred.has(item.id) || item.location.kind !== 'onBelt' || item.location.progress >= TUNING.BELT_PROGRESS_MAX) continue
-      const progress = item.location.progress
-      const blocked = items.some((other) => other.id !== item.id && other.location.kind === 'onBelt' && other.location.progress > progress && other.location.progress - progress <= TUNING.BELT_MIN_SPACING)
-      if (!blocked) item.location.progress++
+function spawnResources(state:SimState):void{
+  for(const source of state.environment.filter((entry)=>entry.type==='itemSource'&&entry.resource)){
+    if(source.cooldown>0){source.cooldown--;continue}
+    const output=add(source.pos,source.facing),conveyor=state.parts.find((part)=>part.type==='conveyor'&&part.path[0]&&samePoint(part.path[0],output))
+    const onLine=conveyor?state.resources.filter((resource)=>resource.location.kind==='onConveyor'&&resource.location.partId===conveyor.id):[]
+    if(conveyor&&onLine.length<8&&!onLine.some((resource)=>resource.location.kind==='onConveyor'&&resource.location.pathIndex===0&&resource.location.progress<4)){
+      createResource(state,source.resource!,{kind:'onConveyor',partId:conveyor.id,pathIndex:0,progress:0});source.cooldown=source.periodTicks
     }
   }
 }
 
-function recordDelivery(state: SimState, pad: OutputPad, item: Item): void {
-  if (item.type !== pad.itemType) return
-  removeItem(state, item.id); pad.deliveryTicks.push(state.tick); pad.totalDelivered++
+function landResource(state:SimState,resource:ResourceState,conveyor:PartState):boolean{
+  const end=conveyor.path.at(-1)!;const burner=state.parts.find((part)=>part.type==='burner'&&manhattan(part.pos,end)<=1)
+  if(resource.type==='fuelPellet'&&burner){if(burner.buffer.length>=4)return false;burner.buffer.push(resource.id);resource.location={kind:'buffer',partId:burner.id};return true}
+  const bin=state.environment.find((entry)=>entry.type==='outputBin'&&manhattan(entry.pos,end)<=1)
+  if(bin){bin.delivered[resource.type]++;state.resources=state.resources.filter((entry)=>entry.id!==resource.id);return true}
+  const successor=conveyorSuccessor(state,conveyor);if(successor){resource.location={kind:'onConveyor',partId:successor.id,pathIndex:0,progress:0};return true}
+  resource.location={kind:'ground',pos:{...end}};return true
 }
 
-export function displayedRate(pad: OutputPad, tick: number): number {
-  const count = pad.deliveryTicks.filter((deliveryTick) => deliveryTick > tick - TUNING.RATE_WINDOW).length
-  return Math.trunc((count * TUNING.TICKS_PER_SECOND * 60) / TUNING.RATE_WINDOW)
-}
-
-function sinkPhase(state: SimState): void {
-  const pads = state.buildings.filter((building): building is OutputPad => building.type === 'outputPad').sort((a, b) => a.id - b.id)
-  for (const pad of pads) {
-    pad.deliveryTicks = pad.deliveryTicks.filter((tick) => tick > state.tick - TUNING.RATE_WINDOW)
-    const directlyDropped = state.items.filter((item) => item.location.kind === 'inBuffer' && item.location.buildingId === pad.id).sort((a, b) => a.id - b.id)
-    for (const item of directlyDropped) recordDelivery(state, pad, item)
-    const ready=connectedInputBelts(state,pad.pos)
-      .flatMap((belt)=>beltItems(state,belt.pos))
-      .filter((item)=>item.location.kind==='onBelt'&&item.location.progress>=TUNING.BELT_PROGRESS_MAX&&item.type===pad.itemType)
-      .sort((a,b)=>a.id-b.id)[0]
-    if(ready)recordDelivery(state,pad,ready)
-    const rate = displayedRate(pad, state.tick); pad.bestRate = Math.max(pad.bestRate, rate)
-  }
-  const allMet = pads.length > 0 && pads.every((pad) => pad.countGoal ? pad.totalDelivered >= pad.countGoal : displayedRate(pad, state.tick) >= pad.goalPerMin)
-  if (pads.some((pad) => pad.countGoal)) state.goal.achievedTicks = allMet ? TUNING.RATE_WINDOW : 0
-  else state.goal.achievedTicks = allMet ? state.goal.achievedTicks + 1 : 0
-  const aggregateRate = pads.reduce((sum, pad) => sum + displayedRate(pad, state.tick), 0)
-  state.metrics.bestRate = Math.max(state.metrics.bestRate, aggregateRate)
-  if (!state.goal.victory && state.goal.achievedTicks >= TUNING.RATE_WINDOW) {
-    state.goal.victory = true; state.goal.victoryTick = state.tick; state.goal.steadyStateRate = aggregateRate
+function moveResources(state:SimState):void{
+  spawnResources(state)
+  const order=new Map(state.resources.map((resource,index)=>[resource.id,index])),position=(resource:ResourceState):number=>resource.location.kind==='onConveyor'?resource.location.pathIndex*TUNING.CONVEYOR_PROGRESS_MAX+resource.location.progress:-1
+  for(const resource of [...state.resources]){
+    if(resource.location.kind!=='onConveyor')continue
+    const conveyor=partById(state,resource.location.partId);if(!conveyor||conveyor.type!=='conveyor'||!conveyor.powered||conveyor.jamReason)continue
+    const currentPoint=conveyor.path[resource.location.pathIndex]
+    if(resource.type==='blank'&&currentPoint&&state.environment.some((entry)=>entry.type==='pressDie'&&samePoint(entry.pos,currentPoint)))continue
+    const movement=Math.max(1,Math.trunc(Math.abs(conveyor.speed)/12)),currentPosition=position(resource),projectedPosition=currentPosition+movement,rank=order.get(resource.id)??0
+    const blockedByCargo=state.resources.some((other)=>other.id!==resource.id&&other.location.kind==='onConveyor'&&other.location.partId===conveyor.id&&(position(other)>currentPosition||position(other)===currentPosition&&(order.get(other.id)??0)<rank)&&position(other)-projectedPosition<TUNING.CONVEYOR_ITEM_SPACING)
+    if(blockedByCargo)continue
+    resource.location.progress+=movement
+    if(resource.location.progress<TUNING.CONVEYOR_PROGRESS_MAX)continue
+    resource.location.progress=0
+    if(resource.location.pathIndex<conveyor.path.length-1)resource.location.pathIndex++
+    else landResource(state,resource,conveyor)
   }
 }
 
-/** Advance exactly one deterministic 100ms simulation tick. The input is never mutated. */
-export function step(previous: SimState): SimState {
-  const state = cloneState(previous)
-  spawnPhase(state)
-  machinePhase(state)
-  armPhase(state)
-  launcherPhase(state)
-  airbornePhase(state)
-  beltPhase(state)
-  sinkPhase(state)
+function updateEnvironment(state:SimState):void{
+  for(const environment of state.environment){
+    const wasActive=environment.active;environment.active=false
+    const rotary=state.parts.find((part)=>part.powered&&ROTARY_TYPES.includes(part.type)&&partFootprint(part).some((point)=>samePoint(point,environment.pos)))
+    const linear=state.parts.find((part)=>(part.type==='slider'||part.type==='lever')&&(samePoint(part.pos,environment.pos)||part.type==='slider'&&samePoint(add(part.pos,part.facing),environment.pos)))
+    if(environment.type==='rotarySensor'&&rotary){environment.active=!rotary.jamReason;environment.value+=rotary.speed}
+    if((environment.type==='linearSensor'||environment.type==='weight')&&linear){environment.active=environment.type==='linearSensor'?linear.linearPosition>750:linear.powered&&!linear.jamReason;environment.value=linear.linearPosition;if(environment.type==='linearSensor'&&environment.active&&!wasActive)environment.cycles++}
+    if(environment.type==='timingSensor'&&linear){environment.active=linear.linearPosition>750;if(environment.active&&!wasActive){environment.cycles++;environment.lastTriggerTick=state.tick;state.goal.sequence.push({sensorId:environment.id,tick:state.tick})}}
+    if(environment.type==='timingSensor'&&rotary&&rotary.type==='cam'){environment.active=signalFor(rotary)!>750;if(environment.active&&!wasActive){environment.cycles++;environment.lastTriggerTick=state.tick;state.goal.sequence.push({sensorId:environment.id,tick:state.tick})}}
+    if(environment.type==='pump'&&linear){
+      environment.active=linear.linearPosition>720
+      environment.value=Math.max(0,Math.min(1000,environment.value+(environment.active?environment.pressure*70:-8)))
+      if(environment.active&&!wasActive)environment.cycles++
+    }
+    const pressSlider=environment.type==='pressDie'?state.parts.find((part)=>part.type==='slider'&&(samePoint(part.pos,environment.pos)||samePoint(add(part.pos,part.facing),environment.pos))):undefined
+    if(environment.type==='pressDie'&&pressSlider&&pressSlider.linearPosition>780&&pressSlider.previousLinearPosition<=780){
+      const resource=state.resources.find((entry)=>{if(entry.type!=='blank'||entry.location.kind!=='onConveyor')return false;const conveyor=partById(state,entry.location.partId);return Boolean(conveyor?.path[entry.location.pathIndex]&&samePoint(conveyor.path[entry.location.pathIndex]!,environment.pos))})
+      if(resource){resource.type='stampedPart';resource.mass=RESOURCE_MASS.stampedPart;state.goal.processed++}
+    }
+  }
+  state.goal.sequence=state.goal.sequence.slice(-80)
+}
+
+function previousStatus(state:SimState,id:string):ClauseStatus|undefined{return state.goal.clauses.find((entry)=>entry.id===id)}
+function sequenceCycles(state:SimState,clause:Extract<ContractClause,{kind:'sequence'}>):number{
+  let expected=0,cycles=0,lastTick=-Infinity
+  for(const event of state.goal.sequence){
+    if(event.sensorId!==clause.sensorIds[expected])continue
+    if(expected>0&&event.tick-lastTick>20+clause.toleranceTicks){expected=event.sensorId===clause.sensorIds[0]?1:0;lastTick=event.tick;continue}
+    lastTick=event.tick;expected++
+    if(expected===clause.sensorIds.length){cycles++;expected=0}
+  }
+  return cycles
+}
+
+function clauseStatus(state:SimState,clause:ContractClause):ClauseStatus{
+  const previous=previousStatus(state,clause.id)
+  if(clause.kind==='rotate'){
+    const sensor=environmentById(state,clause.sensorId),turns=Math.trunc(Math.abs(sensor?.value??0)/TUNING.ANGLE_UNITS),directionOk=!clause.direction||Math.sign(sensor?.value??0)===clause.direction
+    return{id:clause.id,current:Math.min(turns,clause.turns),target:clause.turns,met:turns>=clause.turns&&directionOk,label:'Rotary sensor turns'}
+  }
+  if(clause.kind==='lift'){
+    const sensor=environmentById(state,clause.sensorId),holding=(sensor?.value??0)>=clause.position?(previous?.current??0)+1:0
+    return{id:clause.id,current:Math.min(holding,clause.holdTicks),target:clause.holdTicks,met:holding>=clause.holdTicks,label:'Hold guided load'}
+  }
+  if(clause.kind==='strokes'){
+    const sensor=environmentById(state,clause.sensorId),current=sensor?.cycles??state.parts.find((part)=>samePoint(part.pos,sensor?.pos??{x:-1,y:-1}))?.completedCycles??0
+    return{id:clause.id,current:Math.min(current,clause.count),target:clause.count,met:current>=clause.count,label:'Piston cycles'}
+  }
+  if(clause.kind==='pump'){
+    const pump=environmentById(state,clause.pumpId),ready=(pump?.cycles??0)>=clause.cycles&&(pump?.value??0)>=clause.pressure,current=clause.holdTicks?(ready?(previous?.current??0)+1:0):(pump?.cycles??0),target=clause.holdTicks??clause.cycles
+    return{id:clause.id,current:Math.min(current,target),target,met:current>=target,label:'Hold pump pressure'}
+  }
+  if(clause.kind==='sequence'){const current=sequenceCycles(state,clause);return{id:clause.id,current:Math.min(current,clause.cycles),target:clause.cycles,met:current>=clause.cycles,label:'Valve timing'}}
+  if(clause.kind==='process')return{id:clause.id,current:Math.min(state.goal.processed,clause.count),target:clause.count,met:state.goal.processed>=clause.count,label:'Parts stamped'}
+  if(clause.kind==='deliver'){const current=environmentById(state,clause.binId)?.delivered[clause.resource]??0;return{id:clause.id,current:Math.min(current,clause.count),target:clause.count,met:current>=clause.count,label:'Parts delivered'}}
+  const sensor=environmentById(state,clause.sensorId),current=sensor?.active?(previous?.current??0)+1:0
+  return{id:clause.id,current:Math.min(current,clause.ticks),target:clause.ticks,met:current>=clause.ticks,label:'Continuous output'}
+}
+
+function evaluateContract(state:SimState):void{
+  if(!state.contract||state.goal.victory)return
+  state.goal.clauses=state.contract.clauses.map((clause)=>clauseStatus(state,clause))
+  if(!state.goal.victory&&state.goal.clauses.length>0&&state.goal.clauses.every((clause)=>clause.met)){state.goal.victory=true;state.goal.victoryTick=state.tick+1;state.metrics.completionTicks=state.tick+1}
+}
+
+export function step(previous:SimState):SimState{
+  const state=structuredClone(previous)
+  const roots=buildRotaryNetworks(state)
+  advanceKinematics(state,roots)
+  moveResources(state)
+  updateEnvironment(state)
+  evaluateContract(state)
+  if(state.parts.some((part)=>part.jamReason))state.metrics.jamTicks++
   state.tick++
   return state
 }
 
-export function runTicks(initial: SimState, ticks: number): SimState {
-  let state = initial
-  for (let index = 0; index < ticks; index++) state = step(state)
-  return state
-}
+export function runTicks(initial:SimState,ticks:number):SimState{let state=initial;for(let index=0;index<ticks;index++)state=step(state);return state}

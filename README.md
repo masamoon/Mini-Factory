@@ -1,6 +1,6 @@
 # Mini Factory
 
-A deterministic, portrait-first factory puzzle prototype built from the supplied design specification.
+A deterministic, portrait-first industrial machine-construction puzzle. Build plausible cutaway engines, gearboxes, pumps, camshafts, hoists, and power presses from mounted gears, drive shafts, cranks, connecting rods, guided pistons, cams, rocker arms, return springs, combustion drives, and auxiliary feed conveyors.
 
 ## Run it
 
@@ -9,24 +9,24 @@ npm install
 npm run dev
 ```
 
-`npm run check` runs strict TypeScript checks plus the headless simulation/level/backend tests. `npm run test:e2e` runs the mobile-viewport browser smoke test.
+`npm run check` runs strict TypeScript checks plus deterministic simulation, campaign, and backend replay tests. `npm run test:e2e` exercises touch-sized construction flows in a browser.
+
+## V2 game loop
+
+- Sixteen functional contracts replace the original routing campaign. Chapters 1–2 teach the mechanical vocabulary; Chapters 3–4 shift to open systems briefs with branching power, parallel duties, balanced loads, production quotas, and integrated masterworks.
+- Solutions are open constructions rather than prescribed blueprints. Passing the contract is primary; part count, footprint, completion time, fuel, and jam time are secondary scores.
+- Small and large gears use a deterministic 2:1 ratio. Visible drive shafts share rotation, connecting rods convert crank motion, seated springs return guided parts, and load propagates back to the drive. Cams and cranks may only mount on a rotary part at the same physical anchor.
+- Conveyors are passive until connected to a rotary drive. Workpiece mass adds load; burners only produce torque while consuming delivered fuel.
+- The Workshop unlocks after contract 2.4 and provides every part plus placeable resources, loads, and sensors.
 
 ## Architecture
 
-- `sim/` is dependency-free TypeScript. `step(state)` advances exactly one tick without mutating its input.
-- `levels/` contains the twelve chapter 1–3 boards and committed descriptors.
-- `render/` reads simulation snapshots and renders the clockwork board with PixiJS; it never writes simulation state.
-- `ui/`, `audio/`, and `meta/` contain DOM HUD/scoring, event-driven sound, autosave/offline production, and local analytics.
-- `backend/` contains the Supabase schema and replay-based score validator.
+- `sim/` is a dependency-free fixed-step kinematic simulation. `step(state)` advances one immutable 100 ms tick using fixed-point phase units.
+- `levels/` contains the sixteen active v2 contracts, reference machines, replay hashes, and a non-exported `legacy/` archive of the v1 campaign.
+- `render/` interpolates simulation snapshots into the PixiJS clockwork board without mutating state.
+- `ui/` and `meta/` provide the mechanical HUD, map, scoring, v2 saves, and workshop persistence.
+- `backend/` replays v2 descriptors before accepting mechanism scores; legacy throughput rows remain isolated in their original table.
 
-The web build is the development and playtest target. Capacitor configuration, haptics, and platform-safe-area handling are included; native projects can be generated with `npx cap add ios` and `npx cap add android`.
+## Descriptor format
 
-## Scope note
-
-The complete playable slice covers milestones M0–M3 plus the local portions of M4/M5: simulation, chapters 1–3, gestures, persistence, offline output, histograms, and server-validation code. The specification intentionally requires design review before chapter 4+ production content, carrier mechanics, and player-placeable tempo zones; those are not silently invented here. Showcase mode uses the specified unsupported-device screen-record fallback rather than bundling an ffmpeg payload into the initial web build.
-
-## Specification reconciliations
-
-- Crosswinds asks for 16 circuits/min from a singular smelter, but the normative 30 plates/min smelter and two-plate circuit recipe cap that chain at 15 circuits/min. The board therefore has a second fixed smelter fed only by a phase-offset overflow arm; global timings, recipes, the goal, and the no-splitter rule remain unchanged.
-- The item-location list omits a ground state while launcher and arm rules explicitly require landing on and picking from bare floor. `onGround` is included as the minimal state needed to implement those two required behaviors.
-# Mini-Factory
+V2 solutions contain stable part IDs, explicit pin-to-pin connections, and optional workshop fixtures. Campaign fixtures remain level-owned. Old v1 local-storage keys and database rows are left intact but are not loaded into the new progression.

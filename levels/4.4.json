@@ -1,0 +1,9 @@
+{
+  "id":"4.4","name":"Masterworks","chapter":4,"teaches":"Commission a complete fuel-fed works: stamp and deliver finished parts, maintain hydraulic pressure, and provide a service shaft. No subsystem layout is prescribed.",
+  "buildHint":"The combustion drive has enough torque for a thoughtful integrated design. Decide what shares a shaft and what deserves its own branch.",
+  "grid":{"w":15,"h":11},"terrain":[{"type":"rock","tiles":[[4,3],[4,4],[4,8],[10,5],[11,5]]}],
+  "fixedParts":[{"id":"starter","type":"motor","pos":[1,3],"facing":"E"},{"id":"burner","type":"burner","pos":[6,1],"facing":"S"}],
+  "environment":[{"id":"fuel-source","type":"itemSource","pos":[0,1],"facing":"E","resource":"fuelPellet","periodTicks":18},{"id":"blank-source","type":"itemSource","pos":[0,7],"facing":"E","resource":"blank","periodTicks":18},{"id":"die","type":"pressDie","pos":[7,7],"load":12},{"id":"bin","type":"outputBin","pos":[13,7]},{"id":"pump","type":"pump","pos":[12,3],"load":9,"pressure":2},{"id":"service-output","type":"rotarySensor","pos":[10,9]}],
+  "allowedParts":["motor","burner","smallGear","largeGear","shaft","crank","rod","slider","lever","spring","cam","conveyor"],
+  "contract":{"title":"Commission the masterworks","clauses":[{"id":"stamp","kind":"process","count":8},{"id":"deliver","kind":"deliver","binId":"bin","resource":"stampedPart","count":8},{"id":"pressure","kind":"pump","pumpId":"pump","cycles":4,"pressure":650,"holdTicks":60},{"id":"service","kind":"rotate","sensorId":"service-output","turns":12}]}
+}

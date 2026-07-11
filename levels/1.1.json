@@ -1,10 +1,8 @@
 {
-  "id": "1.1", "name": "First delivery", "chapter": 1,
-  "teaches": "the drag gesture and build-run-watch loop",
-  "grid": { "w": 9, "h": 7 }, "terrain": [],
-  "fixed": [
-    { "type": "oreNode", "item": "copperOre", "pos": [0,3], "facing": "E" },
-    { "type": "outputPad", "item": "copperOre", "pos": [8,3], "facing": "E", "goalPerMin": 0, "countGoal": 5 }
-  ],
-  "allowedVerbs": ["belt"], "histogramMetrics": ["tiles", "buildings", "rate"]
+  "id":"1.1","name":"Gearbox Bench","chapter":1,"teaches":"Commission a simple gear train. Meshing steel gears carry rotation between supported shafts; every mesh reverses direction.",
+  "grid":{"w":9,"h":7},"terrain":[],
+  "fixedParts":[{"id":"motor","type":"motor","pos":[1,3],"facing":"E"}],
+  "environment":[{"id":"output","type":"rotarySensor","pos":[5,3]}],
+  "allowedParts":["smallGear"],"unlocksOnVictory":["largeGear","shaft"],
+  "contract":{"title":"Commission the output shaft: three clockwise turns","clauses":[{"id":"turns","kind":"rotate","sensorId":"output","turns":3,"direction":1}]}
 }

@@ -1,11 +1,9 @@
 {
-  "id": "3.1", "name": "Over the wall", "chapter": 3,
-  "teaches": "launch aiming and the empty landing rule",
-  "grid": { "w": 11, "h": 7 },
-  "terrain": [{ "type": "rock", "tiles": [[4,0],[4,1],[4,2],[4,3],[4,4],[4,5],[4,6],[5,0],[5,1],[5,2],[5,3],[5,4],[5,5],[5,6],[6,0],[6,1],[6,2],[6,3],[6,4],[6,5],[6,6]] }],
-  "fixed": [
-    { "type": "oreNode", "item": "copperOre", "pos": [0,3], "facing": "E" },
-    { "type": "outputPad", "item": "copperOre", "pos": [10,3], "facing": "E", "goalPerMin": 15 }
-  ],
-  "allowedVerbs": ["belt", "arm", "launcher"], "histogramMetrics": ["tiles", "buildings", "rate"]
+  "id":"3.1","name":"Split Decision","chapter":3,"teaches":"The two blue rings are rotary sensors. Place a driven gear or another rotating part directly on each sensor, then make the upper sensor turn clockwise and the lower sensor turn counter-clockwise.",
+  "buildHint":"Branch power from the motor to both ROTARY sensors. One branch needs an extra gear mesh to reverse its direction.",
+  "grid":{"w":12,"h":9},"terrain":[{"type":"rock","tiles":[[5,3],[5,4],[5,5],[6,3],[6,4],[6,5]]}],
+  "fixedParts":[{"id":"motor","type":"motor","pos":[1,4],"facing":"E"}],
+  "environment":[{"id":"upper-output","type":"rotarySensor","pos":[9,2]},{"id":"lower-output","type":"rotarySensor","pos":[9,6]}],
+  "allowedParts":["motor","burner","smallGear","largeGear","shaft","crank","rod","slider","lever","spring","cam","conveyor"],
+  "contract":{"title":"Turn both rotary sensors in opposite directions","clauses":[{"id":"upper","kind":"rotate","sensorId":"upper-output","turns":8,"direction":1},{"id":"lower","kind":"rotate","sensorId":"lower-output","turns":8,"direction":-1}]}
 }

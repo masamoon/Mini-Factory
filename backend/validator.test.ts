@@ -1,14 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { describe,expect,it } from 'vitest'
 import { getLevel } from '../levels'
 import { REFERENCE_SOLUTIONS } from '../levels/referenceSolutions'
-import { createInitialState, runTicks } from '../sim'
+import { createInitialState,runTicks } from '../sim'
 import { validateSubmission } from './validator'
 
-describe('leaderboard validation',()=>{
-  it('rejects inflated client metrics',()=>{
-    const level=getLevel('1.1'),descriptor=REFERENCE_SOLUTIONS['1.1']!
-    const actual=runTicks(createInitialState(level,descriptor),1200)
-    const result=validateSubmission(level,descriptor,{tiles:actual.metrics.tilesUsed,buildings:actual.metrics.buildingsUsed,rate:actual.metrics.bestRate+999},1200)
-    expect(result.accepted).toBe(false);expect(result.reason).toContain('do not match')
-  })
+describe('v2 backend validation',()=>{
+  it('replays a mechanism and rejects forged optimization metrics',()=>{const level=getLevel('1.1'),descriptor=REFERENCE_SOLUTIONS['1.1']!,state=runTicks(createInitialState(level,descriptor),90),metrics={...state.metrics};expect(validateSubmission(level,descriptor,metrics).accepted).toBe(true);expect(validateSubmission(level,descriptor,{...metrics,partCount:99})).toMatchObject({accepted:false,reason:'Claimed metrics do not match deterministic replay'})})
 })

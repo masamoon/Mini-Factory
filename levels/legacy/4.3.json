@@ -1,0 +1,14 @@
+{
+  "id": "4.3", "name": "Four-stroke", "chapter": 4,
+  "teaches": "a gear train turns separate cylinder banks into one synchronized mechanism",
+  "grid": { "w": 11, "h": 9 },
+  "terrain": [
+    { "type": "rock", "tiles": [[1,1],[1,7],[9,1],[9,7]] }
+  ],
+  "fixed": [
+    { "type": "crankshaft", "pos": [5,4], "facing": "E" }
+  ],
+  "motionGoal": { "pistonCount": 4, "holdTicks": 80, "rpm": 900 },
+  "allowedVerbs": ["cogwheel", "piston"],
+  "histogramMetrics": ["buildings", "rate"]
+}

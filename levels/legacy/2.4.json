@@ -1,0 +1,12 @@
+{
+  "id": "2.4", "name": "Duet", "chapter": 2,
+  "teaches": "phase offsets and choreography",
+  "grid": { "w": 10, "h": 8 },
+  "terrain": [{ "type": "rock", "tiles": [[4,1],[4,6],[5,1],[5,6]] }],
+  "fixed": [
+    { "type": "oreNode", "item": "copperOre", "pos": [0,3], "facing": "E" },
+    { "type": "smelter", "pos": [7,3], "facing": "E" },
+    { "type": "outputPad", "item": "copperPlate", "pos": [9,3], "facing": "E", "goalPerMin": 20 }
+  ],
+  "allowedVerbs": ["belt", "arm"], "unlocksOnVictory": ["launcher"], "histogramMetrics": ["tiles", "buildings", "rate", "idleBeats"]
+}

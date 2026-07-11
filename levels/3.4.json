@@ -1,15 +1,9 @@
 {
-  "id": "3.4", "name": "Crosswinds", "chapter": 3,
-  "teaches": "composing transport verbs into solution schools",
-  "grid": { "w": 13, "h": 8 },
-  "terrain": [{ "type": "rock", "tiles": [[6,0],[6,1],[6,2],[6,5],[6,6],[6,7],[7,0],[7,1],[7,2],[7,5],[7,6],[7,7]] }],
-  "fixed": [
-    { "type": "oreNode", "item": "copperOre", "pos": [0,4], "facing": "E" },
-    { "type": "smelter", "pos": [3,4], "facing": "E" },
-    { "type": "smelter", "pos": [3,6], "facing": "E" },
-    { "type": "assembler", "pos": [5,4], "facing": "N" },
-    { "type": "fan", "pos": [6,4], "facing": "N", "pulsePhase": 0 },
-    { "type": "outputPad", "item": "circuit", "pos": [12,3], "facing": "E", "goalPerMin": 16 }
-  ],
-  "allowedVerbs": ["belt", "arm", "launcher", "catcher"], "histogramMetrics": ["tiles", "buildings", "rate"]
+  "id":"3.4","name":"Canal Works","chapter":3,"teaches":"A single works must stamp a stream of blanks while maintaining a remote pump. Decide which shafts, cams, cranks, and relays should share the motor.",
+  "buildHint":"Treat the press line and pump as two consumers of one torque budget. Their mechanisms may share power without sharing a layout.",
+  "grid":{"w":14,"h":10},"terrain":[{"type":"rock","tiles":[[4,5],[5,5],[8,5],[9,5]]}],
+  "fixedParts":[{"id":"motor","type":"motor","pos":[1,7],"facing":"E"}],
+  "environment":[{"id":"blank-source","type":"itemSource","pos":[0,2],"facing":"E","resource":"blank","periodTicks":18},{"id":"die","type":"pressDie","pos":[7,2],"load":8},{"id":"bin","type":"outputBin","pos":[12,2]},{"id":"pump","type":"pump","pos":[11,7],"load":6,"pressure":2}],
+  "allowedParts":["motor","burner","smallGear","largeGear","shaft","crank","rod","slider","lever","spring","cam","conveyor"],
+  "contract":{"title":"Run the canal works as one machine","clauses":[{"id":"stamp","kind":"process","count":6},{"id":"deliver","kind":"deliver","binId":"bin","resource":"stampedPart","count":6},{"id":"pressure","kind":"pump","pumpId":"pump","cycles":4,"pressure":650,"holdTicks":60}]}
 }

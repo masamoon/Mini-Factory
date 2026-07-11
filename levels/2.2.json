@@ -1,17 +1,13 @@
 {
-  "id": "2.2", "name": "The wall, revisited", "chapter": 2,
-  "teaches": "new verbs reopen old boards",
-  "grid": { "w": 11, "h": 11 },
-  "terrain": [
-    { "type": "rock", "tiles": [[5,1],[5,2],[5,3],[5,4],[5,6],[5,7],[5,8],[5,9]] },
-    { "type": "chasm", "tiles": [[9,9],[10,9]] }
+  "id":"2.2","name":"Mechanical Press","chapter":2,"teaches":"A motor-driven countershaft powers both material feed and a cam-operated press ram. The conveyor supports the machine; the cam timing performs the work.",
+  "buildHint":"Use visible drives: motor → drive shaft → conveyor, and gear → drive shaft → press cam → connecting rod → ram.",
+  "grid":{"w":10,"h":8},"terrain":[],
+  "fixedParts":[{"id":"motor","type":"motor","pos":[1,5],"facing":"E"}],
+  "environment":[
+    {"id":"blank-source","type":"itemSource","pos":[0,2],"facing":"E","resource":"blank","periodTicks":18},
+    {"id":"die","type":"pressDie","pos":[5,2],"load":10},
+    {"id":"bin","type":"outputBin","pos":[8,2]}
   ],
-  "fixed": [
-    { "type": "oreNode", "item": "copperOre", "pos": [0,3], "facing": "E" },
-    { "type": "smelter", "pos": [3,3], "facing": "S" },
-    { "type": "outputPad", "item": "copperPlate", "pos": [10,3], "facing": "E", "goalPerMin": 8 },
-    { "type": "oreNode", "item": "copperOre", "pos": [0,7], "facing": "E" },
-    { "type": "outputPad", "item": "copperOre", "pos": [10,7], "facing": "E", "goalPerMin": 8 }
-  ],
-  "allowedVerbs": ["belt", "arm"], "histogramMetrics": ["tiles", "buildings", "rate"]
+  "allowedParts":["smallGear","largeGear","shaft","crank","rod","slider","lever","spring","cam","conveyor"],"unlocksOnVictory":["conveyor"],
+  "contract":{"title":"Stamp and deliver five parts","clauses":[{"id":"stamp","kind":"process","count":5},{"id":"deliver","kind":"deliver","binId":"bin","resource":"stampedPart","count":5}]}
 }

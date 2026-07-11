@@ -1,252 +1,124 @@
 import './ui/styles.css'
 import { Haptics, ImpactStyle } from '@capacitor/haptics'
 import { BoardRenderer, type BoardGesture } from './render/BoardRenderer'
-import { LEVELS, getLevel } from './levels'
-import { classifyCrosswinds } from './levels/referenceSolutions'
+import { LEVELS, WORKSHOP, getLevel } from './levels'
 import { SoundManager } from './audio/sound'
-import { createInitialState, displayedRate, step, TUNING, type Direction, type ItemType, type LevelDefinition, type PlacementDescriptor, type Point, type SimState, type SolutionDescriptor, type Verb } from './sim'
-import { accrueOffline, createDebouncedSave, loadLevelSave, loadProfile, recordVictory, saveLevel, saveProfile, type Profile } from './meta/storage'
+import { createInitialState, step, TUNING, type ConnectionDescriptor, type ContractClause, type Direction, type EditorTool, type EnvironmentDescriptor, type EnvironmentType, type LevelDefinition, type PartDescriptor, type PartState, type Point, type SimState, type SolutionDescriptor, type Tool } from './sim'
+import { createDebouncedSave, loadLevelSave, loadProfile, recordVictory, saveLevel, saveProfile, type Profile } from './meta/storage'
 import { logEvent } from './meta/analytics'
 import { renderNetworkMap } from './ui/networkMap'
 import { showScorePanel } from './ui/scorePanel'
 
-const ICONS: Record<Verb,string>={belt:'➜',arm:'⌁',launcher:'↗',catcher:'◉',fan:'✣'}
-const SIMULATION_SPEEDS = [1, 2, 4, 8, 16] as const
-type SimulationSpeed = typeof SIMULATION_SPEEDS[number]
-const ITEM_LABELS:Record<ItemType,string>={copperOre:'Copper ore',copperPlate:'Copper plate',circuit:'Circuit',tinOre:'Tin ore',moltenCopper:'Molten copper',emptyMold:'Empty mold',castPart:'Cast part'}
+type PaletteTool=EditorTool
+const ICONS:Record<PaletteTool,string>={select:'↖',motor:'◉',burner:'♨',smallGear:'⚙',largeGear:'✺',crank:'⌁',slider:'↕',cam:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c4 0 7 5 7 10a7 7 0 1 1-14 0c0-5 3-10 7-10Z"/><circle cx="12" cy="13" r="2"/></svg>',lever:'⟷',conveyor:'➜',shaft:'━',rod:'╱',spring:'〰',itemSource:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16l-3 9h-3v5h-4v-5H7Z"/><path d="M15 20h7"/></svg>',outputBin:'□',weight:'▣',pump:'◍',pressDie:'⊓',rotarySensor:'◎',linearSensor:'↕',timingSensor:'◷',anchor:'•',blocker:'■'}
+const LABELS:Record<PaletteTool,string>={select:'edit',motor:'electric motor',burner:'combustion drive',smallGear:'small gear',largeGear:'large gear',crank:'crank',slider:'piston',cam:'cam',lever:'rocker arm',conveyor:'feed conveyor',shaft:'drive shaft',rod:'connecting rod',spring:'return spring',itemSource:'material hopper',outputBin:'output bin',weight:'guided load',pump:'pump cylinder',pressDie:'press die',rotarySensor:'tachometer',linearSensor:'stroke gauge',timingSensor:'valve sensor',anchor:'spring seat',blocker:'machine frame'}
+const FIXTURE_TOOLS:EnvironmentType[]=['itemSource','outputBin','weight','pump','pressDie','rotarySensor','linearSensor','timingSensor','anchor','blocker']
+const SIMULATION_SPEEDS=[1,2,4,8,16] as const
+type SimulationSpeed=typeof SIMULATION_SPEEDS[number]
 
-class MiniFactoryApp {
-  private profile: Profile = loadProfile()
-  private level!: LevelDefinition
-  private descriptor!: SolutionDescriptor
-  private state!: SimState
-  private previousState!: SimState
-  private paused = true
-  private simulationSpeed: SimulationSpeed = 1
-  private selectedTool: Verb = 'belt'
-  private undoStack: SolutionDescriptor[] = []
-  private renderer?: BoardRenderer
-  private sound = new SoundManager()
-  private simulationFrame?: number
-  private lastSimulationFrameAt?: number
-  private simulationAccumulator = 0
-  private scoreShown = false
-  private programming?: { placementIndex: number; source?: Point }
-  private longPressIndex?: number
-  private restartConfirmTimer?: number
-  private saveSoon = createDebouncedSave(() => this.persist())
+class MiniFactoryApp{
+  private profile:Profile=loadProfile();private level!:LevelDefinition;private descriptor!:SolutionDescriptor;private state!:SimState;private previousState!:SimState
+  private paused=true;private simulationSpeed:SimulationSpeed=1;private selectedTool:PaletteTool='select';private selectedPartId?:string;private selectedConnectionId?:string;private undoStack:SolutionDescriptor[]=[];private renderer?:BoardRenderer;private sound=new SoundManager()
+  private simulationFrame?:number;private lastFrameAt?:number;private accumulator=0;private scoreShown=false;private longPressId?:string;private longPressConnectionId?:string;private restartTimer?:number
+  private saveSoon=createDebouncedSave(()=>this.persist())
+  constructor(private root:HTMLElement){const requested=new URLSearchParams(location.search).get('level');void this.openLevel(requested&&[...LEVELS,WORKSHOP].some((level)=>level.id===requested)?requested:'1.1');document.addEventListener('visibilitychange',()=>{if(document.hidden){this.persist();this.stopLoop()}else this.syncLoop()});addEventListener('beforeunload',()=>this.persist())}
 
-  constructor(private root: HTMLElement) {
-    const offline=accrueOffline(this.profile)
-    if(offline.total>0){const note=document.createElement('div');note.className='offline-note';note.textContent=`Your network produced ${offline.total} items`;document.body.append(note);setTimeout(()=>note.remove(),4200)}
-    this.openLevel('1.1')
-    document.addEventListener('visibilitychange',()=>{if(document.hidden){this.persist();this.stopSimulation()}else this.syncSimulationLoop()})
-    window.addEventListener('beforeunload',()=>this.persist())
-  }
+  private authoredDescriptor():SolutionDescriptor{return this.level.prebuilt?structuredClone(this.level.prebuilt):{v:2,levelId:this.level.id,parts:[],connections:[],fixtures:[]}}
+  private cloneDescriptor():SolutionDescriptor{return structuredClone(this.descriptor)}
+  private validSpeed(value:unknown):SimulationSpeed|undefined{return SIMULATION_SPEEDS.find((speed)=>speed===value)}
+  private availableTools():PaletteTool[]{return this.level.workshop?['select',...this.level.allowedParts,...FIXTURE_TOOLS]:['select',...this.level.allowedParts]}
 
-  private openLevel = async (id: string): Promise<void> => {
-    this.stopSimulation()
-    this.level=getLevel(id); const saved=loadLevelSave(id)
-    this.descriptor=saved?.descriptor ?? this.authoredDescriptor()
-    this.state=saved?.state?.levelId===id?saved.state:createInitialState(this.level,this.descriptor)
-    this.previousState=this.state; this.paused=saved?.paused ?? true; this.simulationSpeed=this.validSimulationSpeed(saved?.simulationSpeed)??this.simulationSpeed; this.selectedTool=saved?.selectedTool ?? 'belt';this.scoreShown=this.state.goal.victory
-    this.renderGameShell(); this.renderer=new BoardRenderer(this.root.querySelector('.board-host')!,this.handleGesture);await this.renderer.init();this.renderer.render(this.state)
-    this.syncSimulationLoop()
+  private openLevel=async(id:string):Promise<void>=>{
+    this.stopLoop();this.renderer?.destroy();this.level=getLevel(id);const saved=loadLevelSave(id)
+    const compatibleSave=saved?.descriptor?.v===2&&saved.state?.version===2&&(!this.level.revision||saved.state.levelRevision===this.level.revision)
+    this.descriptor=compatibleSave?saved!.descriptor:this.authoredDescriptor();this.state=compatibleSave?saved!.state:createInitialState(this.level,this.descriptor);this.previousState=this.state
+    this.paused=saved?.paused??true;this.simulationSpeed=this.validSpeed(saved?.simulationSpeed)??1;this.selectedTool='select';this.selectedPartId=undefined;this.selectedConnectionId=undefined;this.scoreShown=this.state.goal.victory
+    this.renderShell();this.renderer=new BoardRenderer(this.root.querySelector('.board-host')!,this.handleGesture);await this.renderer.init();this.renderer.setTool(this.selectedTool);this.renderer.render(this.state);this.syncLoop()
     if(id==='1.1'&&!this.profile.gestureGhostSeen){const ghost=document.createElement('div');ghost.className='gesture-ghost';this.root.querySelector('.board-host')?.append(ghost);setTimeout(()=>ghost.remove(),3800);this.profile.gestureGhostSeen=true;saveProfile(this.profile)}
   }
 
-  private renderGameShell(): void {
-    this.root.innerHTML=`<main class="game-shell"><header class="top-bar"><button class="icon-button" data-map aria-label="Network map">⌂</button><div class="level-title"><span>Level ${this.level.id}</span><strong>${this.level.name}</strong></div><button class="icon-button" data-camera aria-label="Showcase mode">◉</button><div class="rate-pill"><i class="rate-fill"></i><div class="rate-copy"></div><span class="leaks"></span></div></header><section class="board-host"><div class="toast"></div><div class="radial" hidden><button data-delete>Delete</button><button data-rotate>Rotate</button><button data-inspect>Inspect</button></div></section><footer class="bottom-bar"><div class="palette">${this.level.allowedVerbs.map((verb,index)=>`<button class="tool-button ${verb===this.selectedTool?'selected':''}" data-tool="${verb}"><b>${ICONS[verb]}</b><span>${verb}</span>${index===this.level.allowedVerbs.length-1&&verb!=='belt'?'<i class="badge"></i>':''}</button>`).join('')}</div><div class="controls"><button class="undo-button restart-button" data-restart aria-label="Restart map" title="Restart map">↻</button><button class="undo-button" data-undo aria-label="Undo">↶</button><button class="undo-button speed-button" data-speed aria-label="Simulation speed ${this.simulationSpeed}×" title="Simulation speed">${this.simulationSpeed}×</button><button class="play-button" data-play aria-label="${this.paused?'Play':'Pause'}">${this.paused?'▶':'Ⅱ'}</button></div></footer></main><div class="score-layer"></div>`
-    this.root.querySelector('[data-map]')?.addEventListener('click',()=>this.showMap())
-    this.root.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach((button)=>button.addEventListener('click',()=>{this.selectedTool=button.dataset.tool as Verb;this.root.querySelectorAll('.tool-button').forEach((node)=>node.classList.toggle('selected',node===button));this.persist()}))
-    this.root.querySelector('[data-play]')?.addEventListener('click',()=>this.togglePlay())
-    this.root.querySelector('[data-speed]')?.addEventListener('click',()=>this.cycleSimulationSpeed())
-    this.root.querySelector('[data-restart]')?.addEventListener('click',()=>this.requestRestart())
-    this.root.querySelector('[data-undo]')?.addEventListener('click',()=>this.undo())
-    this.root.querySelector('[data-delete]')?.addEventListener('click',()=>this.radialAction('delete'))
-    this.root.querySelector('[data-rotate]')?.addEventListener('click',()=>this.radialAction('rotate'))
-    this.root.querySelector('[data-inspect]')?.addEventListener('click',()=>this.radialAction('inspect'))
-    let showcase=false;this.root.querySelector('[data-camera]')?.addEventListener('click',()=>{if(!this.state.goal.victory){this.toast('Solve this board to unlock showcase');return}showcase=!showcase;this.root.querySelector('.game-shell')?.classList.toggle('showcase',showcase);if(!showcase)this.toast('Use your screen recorder to share this factory')})
-    this.updateHud()
+  private renderShell():void{
+    const tools=this.availableTools()
+    const buildHint=this.level.buildHint?`<div class="build-hint"><b>Connect</b><span>${escapeHtml(this.level.buildHint)}</span></div>`:''
+    const briefing=this.level.workshop?'':`<section class="contract-brief" aria-label="Contract instructions"><strong>How it works</strong><p>${escapeHtml(this.level.teaches)}</p>${buildHint}</section>`
+    this.root.innerHTML=`<main class="game-shell"><header class="top-bar"><button class="icon-button" data-map aria-label="Machine map">⌂</button><div class="level-title"><span>${this.level.workshop?'Free build':`Contract ${this.level.id}`}</span><strong>${this.level.name}</strong></div><button class="icon-button" data-camera aria-label="Showcase mode">◉</button><div class="rate-pill"><i class="rate-fill"></i><div class="rate-copy"></div><span class="leaks"></span></div></header>${briefing}<section class="board-host"><div class="toast"></div><div class="radial" hidden><button data-delete>Delete</button><button data-rotate>Rotate</button><button data-inspect>Inspect</button></div></section><footer class="bottom-bar"><div class="palette">${tools.map((tool)=>`<button class="tool-button ${tool===this.selectedTool?'selected':''}" data-tool="${tool}" title="${LABELS[tool]}"><b>${ICONS[tool]}</b><span>${LABELS[tool]}</span></button>`).join('')}</div><div class="controls"><button class="undo-button restart-button" data-restart aria-label="Restart machine">↻</button><button class="undo-button" data-undo aria-label="Undo">↶</button><button class="undo-button speed-button" data-speed aria-label="Simulation speed ${this.simulationSpeed}×">${this.simulationSpeed}×</button><button class="play-button" data-play aria-label="${this.paused?'Play':'Pause'}">${this.paused?'▶':'Ⅱ'}</button></div></footer></main><div class="score-layer"></div>`
+    this.root.querySelector('[data-map]')?.addEventListener('click',()=>this.showMap());this.root.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach((button)=>button.addEventListener('click',()=>{const requested=button.dataset.tool as PaletteTool;this.chooseTool(requested===this.selectedTool&&requested!=='select'?'select':requested)}))
+    this.root.querySelector('[data-play]')?.addEventListener('click',()=>this.togglePlay());this.root.querySelector('[data-speed]')?.addEventListener('click',()=>this.cycleSpeed());this.root.querySelector('[data-restart]')?.addEventListener('click',()=>this.requestRestart());this.root.querySelector('[data-undo]')?.addEventListener('click',()=>this.undo());this.root.querySelector('[data-delete]')?.addEventListener('click',()=>this.radialAction('delete'));this.root.querySelector('[data-rotate]')?.addEventListener('click',()=>this.radialAction('rotate'));this.root.querySelector('[data-inspect]')?.addEventListener('click',()=>this.radialAction('inspect'))
+    let showcase=false;this.root.querySelector('[data-camera]')?.addEventListener('click',()=>{if(!this.level.workshop&&!this.state.goal.victory){this.toast('Complete the contract to unlock showcase');return}showcase=!showcase;this.root.querySelector('.game-shell')?.classList.toggle('showcase',showcase)});this.updateHud()
   }
+  private chooseTool(tool:PaletteTool):void{this.selectedTool=tool;if(tool!=='select')this.selectPart();this.root.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach((button)=>button.classList.toggle('selected',button.dataset.tool===tool));this.renderer?.setTool(tool);this.persist()}
+  private selectPart(id?:string):void{this.selectedPartId=id;this.selectedConnectionId=undefined;this.renderer?.setSelectedPart(id);this.renderer?.setSelectedConnection()}
+  private selectConnection(id?:string):void{this.selectedConnectionId=id;this.selectedPartId=undefined;this.renderer?.setSelectedConnection(id);this.renderer?.setSelectedPart()}
 
-  private advanceSimulation = (): void => {
-    if(this.paused||document.hidden||!this.renderer)return
-    this.previousState=this.state
-    const leaks=this.state.metrics.leaks,stalls=this.state.metrics.armStalls
-    this.state=step(this.state)
-    if(this.state.buildings.some((building)=>building.type==='arm'))this.sound.beat(Math.floor(this.state.tick/TUNING.BEAT_TICKS))
-    if(this.state.metrics.leaks>leaks)this.sound.event('leak')
-    if(this.state.metrics.armStalls>stalls)this.sound.event('stall')
-    if(this.state.goal.victory&&!this.scoreShown)this.onVictory()
+  private advance=():void=>{if(this.paused||document.hidden)return;this.previousState=this.state;const jammed=this.state.parts.some((part)=>part.jamReason);this.state=step(this.state);if(this.state.parts.some((part)=>part.powered))this.sound.beat(Math.floor(this.state.tick/15));if(!jammed&&this.state.parts.some((part)=>part.jamReason))this.sound.event('stall');if(this.state.goal.victory&&!this.scoreShown)this.onVictory()}
+  private loop=(now:number):void=>{if(this.paused||document.hidden||!this.renderer)return;const tickMs=1000/(TUNING.TICKS_PER_SECOND*this.simulationSpeed);if(this.lastFrameAt===undefined)this.lastFrameAt=now;this.accumulator+=Math.min(250,now-this.lastFrameAt);this.lastFrameAt=now;let advanced=false;while(this.accumulator>=tickMs){this.advance();this.accumulator-=tickMs;advanced=true}if(advanced)this.updateHud();this.renderer.render(this.state,this.previousState,this.accumulator/tickMs);this.simulationFrame=requestAnimationFrame(this.loop)}
+  private syncLoop():void{this.stopLoop();if(!this.paused&&!document.hidden)this.simulationFrame=requestAnimationFrame(this.loop)}
+  private stopLoop():void{if(this.simulationFrame!==undefined)cancelAnimationFrame(this.simulationFrame);this.simulationFrame=undefined;this.lastFrameAt=undefined;this.accumulator=0}
+  private setPaused(paused:boolean):void{this.paused=paused;const button=this.root.querySelector<HTMLButtonElement>('[data-play]');if(button){button.textContent=paused?'▶':'Ⅱ';button.ariaLabel=paused?'Play':'Pause'}this.syncLoop()}
+  private togglePlay():void{this.setPaused(!this.paused);if(this.paused)this.renderer?.render(this.state);this.updateHud();this.persist()}
+  private cycleSpeed():void{this.simulationSpeed=SIMULATION_SPEEDS[(SIMULATION_SPEEDS.indexOf(this.simulationSpeed)+1)%SIMULATION_SPEEDS.length]!;const button=this.root.querySelector<HTMLButtonElement>('[data-speed]');if(button){button.textContent=`${this.simulationSpeed}×`;button.ariaLabel=`Simulation speed ${this.simulationSpeed}×`}this.persist()}
+
+  private updateHud():void{
+    const copy=this.root.querySelector<HTMLElement>('.rate-copy'),fill=this.root.querySelector<HTMLElement>('.rate-fill'),note=this.root.querySelector<HTMLElement>('.leaks'),jam=this.state.parts.find((part)=>part.jamReason)
+    this.updateTorqueReadout(note)
+    if(this.level.workshop){if(copy)copy.innerHTML=`<div class="goal-row met"><span>Free build</span><strong>${this.state.metrics.partCount} parts</strong></div><span class="goal-status">${jam?this.jamCopy(jam):this.paused?'Paused · tap ▶ to run':'Build · test · watch'}</span>`;if(fill)fill.style.width='0';return}
+    const statuses=this.state.goal.clauses.length?this.state.goal.clauses:this.level.contract?.clauses.map((clause)=>({id:clause.id,current:0,target:this.clauseTarget(clause),met:false,label:this.clauseLabel(clause)}))??[]
+    if(copy)copy.innerHTML=`<div class="goal-rows">${statuses.map((status)=>`<div class="goal-row ${status.met?'met':''}"><span>${status.label}</span><strong>${this.progressCopy(status)}</strong></div>`).join('')}</div><span class="goal-status">${this.state.goal.victory?'Contract complete':jam?this.jamCopy(jam):this.paused?'Paused · tap ▶ to run':this.level.contract?.title??''}</span>`
+    const progress=statuses.length?statuses.reduce((sum,status)=>sum+Math.min(1,Number(status.current)/Math.max(1,Number(status.target))),0)/statuses.length:0;if(fill)fill.style.width=`${progress*100}%`
   }
+  private updateTorqueReadout(note:HTMLElement|null):void{if(!note)return;const networks=this.state.parts.filter((part)=>part.torqueAvailable>0);if(!networks.length){note.textContent=this.state.resources.length?`${this.state.resources.length} resources`:'';note.classList.remove('warning','critical');return}const loaded=networks.reduce((highest,part)=>part.torqueDemand/Math.max(1,part.torqueAvailable)>highest.torqueDemand/Math.max(1,highest.torqueAvailable)?part:highest),ratio=loaded.torqueDemand/Math.max(1,loaded.torqueAvailable),fuel=this.state.metrics.fuelConsumed?` · ${this.state.metrics.fuelConsumed} fuel`:'';note.textContent=`Torque ${loaded.torqueDemand} / ${loaded.torqueAvailable}${fuel}`;note.classList.toggle('warning',ratio>=.7&&ratio<1);note.classList.toggle('critical',ratio>=1||loaded.jamReason==='overloaded')}
+  private clauseLabel(clause:ContractClause):string{return clause.kind==='rotate'?'Rotary sensor turns':clause.kind==='lift'?'Hold guided load':clause.kind==='strokes'?'Piston cycles':clause.kind==='pump'?'Hold pump pressure':clause.kind==='sequence'?'Valve timing':clause.kind==='process'?'Parts stamped':clause.kind==='deliver'?'Parts delivered':'Continuous output'}
+  private clauseTarget(clause:ContractClause):number{return clause.kind==='pump'&&clause.holdTicks?clause.holdTicks:clause.kind==='lift'?clause.holdTicks:clause.kind==='rotate'?clause.turns:clause.kind==='strokes'||clause.kind==='process'||clause.kind==='deliver'?clause.count:clause.kind==='sequence'||clause.kind==='pump'?clause.cycles:clause.ticks}
+  private progressCopy(status:{id:string;current:number|string;target:number|string}):string{const clause=this.level.contract?.clauses.find((entry)=>entry.id===status.id);if(clause&&(clause.kind==='lift'||clause.kind==='pump'&&clause.holdTicks||clause.kind==='sustain'))return`${(Number(status.current)/TUNING.TICKS_PER_SECOND).toFixed(1)} / ${(Number(status.target)/TUNING.TICKS_PER_SECOND).toFixed(0)} s`;return`${status.current} / ${status.target}`}
+  private jamCopy(part:PartState):string{return part.jamReason==='overloaded'?`Overloaded · ${part.torqueDemand} / ${part.torqueAvailable} torque`:part.jamReason==='ratio-conflict'?'Gear ratio conflict':part.jamReason==='blocked'?'Slider path blocked':part.jamReason==='collision'?'Moving parts collide':'Connecting rod cannot reach'}
 
-  private simulationLoop = (now:number):void => {
-    if(this.paused||document.hidden||!this.renderer)return
-    const tickMs=1000/(TUNING.TICKS_PER_SECOND*this.simulationSpeed)
-    if(this.lastSimulationFrameAt===undefined)this.lastSimulationFrameAt=now
-    // Avoid replaying a large wall-clock gap after the browser or OS stalls.
-    // The simulation remains fixed-step; only a short gap is caught up.
-    this.simulationAccumulator+=Math.min(now-this.lastSimulationFrameAt,250)
-    this.lastSimulationFrameAt=now
-    let advanced=false
-    while(this.simulationAccumulator>=tickMs){this.advanceSimulation();this.simulationAccumulator-=tickMs;advanced=true}
-    if(advanced)this.updateHud()
-    this.renderer.render(this.state,this.previousState,this.simulationAccumulator/tickMs)
-    this.simulationFrame=window.requestAnimationFrame(this.simulationLoop)
-  }
+  private checkpoint():void{this.undoStack.push(this.cloneDescriptor());if(this.undoStack.length>60)this.undoStack.shift()}
+  private applyEdit():void{try{this.state=createInitialState(this.level,this.descriptor);this.previousState=this.state;this.scoreShown=false;this.setPaused(true);this.sound.event('place');void Haptics.impact({style:ImpactStyle.Light}).catch(()=>{});this.updateHud();this.renderer?.render(this.state);this.saveSoon()}catch(error){this.descriptor=this.undoStack.pop()??this.descriptor;this.toast(error instanceof Error?error.message:'That construction does not fit')}}
+  private nextId(prefix:string):string{const ids=[...this.descriptor.parts,...this.descriptor.connections,...(this.descriptor.fixtures??[])].map((entry)=>entry.id);let index=1;while(ids.includes(`${prefix}${index}`))index++;return`${prefix}${index}`}
+  private environmentAt(point:Point){return this.state.environment.find((entry)=>entry.pos.x===point.x&&entry.pos.y===point.y)}
+  private descriptorPart(id:string):PartDescriptor|undefined{return this.descriptor.parts.find((part)=>part.id===id)}
 
-  private syncSimulationLoop():void{
-    this.stopSimulation()
-    if(!this.paused&&!document.hidden)this.simulationFrame=window.requestAnimationFrame(this.simulationLoop)
-  }
-
-  private stopSimulation():void{
-    if(this.simulationFrame!==undefined){window.cancelAnimationFrame(this.simulationFrame);this.simulationFrame=undefined}
-    this.lastSimulationFrameAt=undefined
-    this.simulationAccumulator=0
-  }
-
-  private updateHud(): void {
-    const pads=this.state.buildings.filter((building)=>building.type==='outputPad')
-    const countGoal=pads.some((pad)=>pad.countGoal!==undefined)
-    const rows=pads.map((pad)=>{
-      const current=pad.countGoal===undefined?displayedRate(pad,this.state.tick):pad.totalDelivered
-      const goal=pad.countGoal??pad.goalPerMin
-      const met=current>=goal
-      return `<div class="goal-row ${met?'met':''}"><span class="goal-item"><i class="item-swatch ${pad.itemType}"></i>${ITEM_LABELS[pad.itemType]}</span><strong>${current} / ${goal}${pad.countGoal===undefined?'/min':''}</strong></div>`
-    }).join('')
-    const holdSeconds=Math.ceil(TUNING.RATE_WINDOW/TUNING.TICKS_PER_SECOND)
-    const remainingSeconds=Math.max(0,Math.ceil((TUNING.RATE_WINDOW-this.state.goal.achievedTicks)/TUNING.TICKS_PER_SECOND))
-    const deliveriesRemaining=pads.reduce((sum,pad)=>sum+Math.max(0,(pad.countGoal??0)-pad.totalDelivered),0)
-    const status=this.state.goal.victory?'Stable output achieved':countGoal?`${deliveriesRemaining} ${deliveriesRemaining===1?'delivery':'deliveries'} remaining`:this.state.goal.achievedTicks>0?`Hold steady · ${remainingSeconds}s left`:`All targets · hold ${holdSeconds}s`
-    const outputSummary=pads.map((pad)=>`${ITEM_LABELS[pad.itemType]} ${pad.countGoal===undefined?displayedRate(pad,this.state.tick):pad.totalDelivered} of ${pad.countGoal??pad.goalPerMin}${pad.countGoal===undefined?' per minute':' delivered'}`).join(', ')
-    const copy=this.root.querySelector<HTMLElement>('.rate-copy')
-    if(copy){copy.innerHTML=`<div class="goal-rows">${rows}</div><span class="goal-status">${status}</span>`;copy.parentElement?.setAttribute('aria-label',`${outputSummary}. ${status}`)}
-    const progress=countGoal?Math.min(...pads.map((pad)=>pad.totalDelivered/Math.max(1,pad.countGoal??1))):this.state.goal.victory?1:this.state.goal.achievedTicks/TUNING.RATE_WINDOW
-    const fill=this.root.querySelector<HTMLElement>('.rate-fill');if(fill)fill.style.width=`${Math.min(100,progress*100)}%`
-    this.root.querySelector('.rate-pill')?.classList.toggle('holding',!countGoal&&this.state.goal.achievedTicks>0&&!this.state.goal.victory)
-    const leaks=this.root.querySelector('.leaks');if(leaks)leaks.textContent=this.state.metrics.leaks?`${this.state.metrics.leaks} leaked`:''
-  }
-
-  private togglePlay(): void {this.paused=!this.paused;const button=this.root.querySelector<HTMLButtonElement>('[data-play]');if(button){button.textContent=this.paused?'▶':'Ⅱ';button.ariaLabel=this.paused?'Play':'Pause'}this.syncSimulationLoop();if(this.paused)this.renderer?.render(this.state);this.persist()}
-  private validSimulationSpeed(value:unknown):SimulationSpeed|undefined{return SIMULATION_SPEEDS.find((speed)=>speed===value)}
-  private cycleSimulationSpeed():void{
-    const index=SIMULATION_SPEEDS.indexOf(this.simulationSpeed)
-    this.simulationSpeed=SIMULATION_SPEEDS[(index+1)%SIMULATION_SPEEDS.length]!
-    const button=this.root.querySelector<HTMLButtonElement>('[data-speed]')
-    if(button){button.textContent=`${this.simulationSpeed}×`;button.ariaLabel=`Simulation speed ${this.simulationSpeed}×`}
-    this.persist()
-  }
-  private authoredDescriptor():SolutionDescriptor{return this.level.prebuilt?structuredClone(this.level.prebuilt):{v:1,levelId:this.level.id,placements:[]}}
-  private cloneDescriptor():SolutionDescriptor{return JSON.parse(JSON.stringify(this.descriptor)) as SolutionDescriptor}
-  private checkpoint():void{this.undoStack.push(this.cloneDescriptor());if(this.undoStack.length>50)this.undoStack.shift()}
-  private applyEdit():void{try{this.state=createInitialState(this.level,this.descriptor);this.previousState=this.state;this.sound.event('place');void Haptics.impact({style:ImpactStyle.Light}).catch(()=>{});this.saveSoon();this.updateHud();this.renderer?.render(this.state)}catch(error){this.descriptor=this.undoStack.pop()??this.descriptor;this.toast(error instanceof Error?error.message:'That placement does not fit')}}
-
-  private handleGesture = (gesture: BoardGesture): void => {
-    if(!this.paused){this.toast('Pause to edit');return}
-    const first=gesture.tiles[0]!;const existingIndex=this.descriptor.placements.findIndex((placement)=>placement.pos[0]===first.x&&placement.pos[1]===first.y)
-    if(gesture.longPress){if(existingIndex>=0){this.longPressIndex=existingIndex;this.root.querySelector<HTMLElement>('.radial')!.hidden=false}else if(gesture.startBuilding)this.toast(this.inspectBuilding(gesture.startBuilding));return}
-    if(this.programming){this.programArm(first);return}
-    if(gesture.startBuilding?.type==='arm'){this.programming={placementIndex:existingIndex};this.toast('Tap a source tile');return}
-    if(gesture.startBuilding?.type==='launcher'&&existingIndex>=0&&gesture.tiles.length>1){this.checkpoint();this.descriptor.placements[existingIndex]!.landingTile=[gesture.tiles.at(-1)!.x,gesture.tiles.at(-1)!.y];this.applyEdit();return}
-    if(this.selectedTool==='belt'){this.placeBelts(gesture.tiles);return}
-    if(existingIndex>=0||gesture.startBuilding){this.toast('That tile is occupied');return}
-    this.checkpoint();const placement:PlacementDescriptor={type:this.selectedTool,pos:[first.x,first.y],facing:'E'};if(this.selectedTool==='launcher')placement.landingTile=[first.x,first.y];this.descriptor.placements.push(placement);this.applyEdit()
-  }
-
-  private placeBelts(tiles:Point[]):void{
-    this.checkpoint()
-    let changed=0
-
-    for(let index=0;index<tiles.length;index++){
-      const tile=tiles[index]!
-      const next=tiles[index+1]
-      const previous=tiles[index-1]
-      const terrain=this.state.terrain.find((entry)=>entry.pos.x===tile.x&&entry.pos.y===tile.y)
-
-      // A drag stops at impassable terrain instead of invalidating every belt
-      // that came before it. This makes the preview and committed path agree.
-      if(terrain?.type==='rock'||terrain?.type==='chasm'){
-        if(index===0)continue
-        break
-      }
-
-      const toward=next??tile
-      const from=next?tile:(previous??tile)
-      const facing:Direction=toward.x>from.x?'E':toward.x<from.x?'W':toward.y>from.y?'S':toward.y<from.y?'N':'E'
-      const placementIndex=this.descriptor.placements.findIndex((placement)=>placement.pos[0]===tile.x&&placement.pos[1]===tile.y)
-      const placement=placementIndex>=0?this.descriptor.placements[placementIndex]:undefined
-      const fixedBuilding=this.state.buildings.find((building)=>building.fixed&&building.pos.x===tile.x&&building.pos.y===tile.y)
-
-      // Fixed elements and non-belt buildings act as connection points along a
-      // continuous drag. Existing belts, however, must follow the new path.
-      if(fixedBuilding||placement&&placement.type!=='belt')continue
-      if(placement?.type==='belt'){
-        if(placement.facing!==facing){placement.facing=facing;changed++}
-        continue
-      }
-
-      this.descriptor.placements.push({type:'belt',pos:[tile.x,tile.y],facing})
-      changed++
+  private handleGesture=(gesture:BoardGesture):void=>{
+    if(!this.paused)this.setPaused(true)
+    const first=gesture.tiles[0]!,last=gesture.tiles.at(-1)!,existing=gesture.startPart&&!gesture.startPart.fixed?this.descriptorPart(gesture.startPart.id):undefined,connection=gesture.startConnection?this.descriptor.connections.find((entry)=>entry.id===gesture.startConnection!.id):undefined
+    if(gesture.longPress){if(existing){this.longPressId=existing.id;this.longPressConnectionId=undefined;this.root.querySelector<HTMLButtonElement>('[data-rotate]')!.hidden=false;this.root.querySelector<HTMLElement>('.radial')!.hidden=false}else if(connection){this.longPressId=undefined;this.longPressConnectionId=connection.id;this.selectConnection(connection.id);this.root.querySelector<HTMLButtonElement>('[data-rotate]')!.hidden=true;this.root.querySelector<HTMLElement>('.radial')!.hidden=false}else if(gesture.startPart)this.toast(this.inspectPart(gesture.startPart));return}
+    if(this.selectedTool==='select'){
+      if(!existing&&connection){if(this.selectedConnectionId!==connection.id){this.selectConnection(connection.id);this.toast(`${LABELS[connection.type]} selected · tap again or hold for actions`)}else{this.longPressConnectionId=connection.id;this.root.querySelector<HTMLButtonElement>('[data-rotate]')!.hidden=true;this.root.querySelector<HTMLElement>('.radial')!.hidden=false}return}
+      if(!existing){this.selectPart();if(gesture.startPart)this.toast(this.inspectPart(gesture.startPart));return}
+      if(this.selectedPartId!==existing.id){this.selectPart(existing.id);this.toast(`${LABELS[existing.type]} selected · tap again to rotate · hold for actions`);return}
+      if(['slider','lever','motor','burner'].includes(existing.type)){this.checkpoint();existing.facing=this.nextDirection(existing.facing);this.applyEdit();this.selectPart(existing.id);return}
+      if(existing.type==='cam'){this.checkpoint();existing.phaseOffset=((existing.phaseOffset??0)+180)%TUNING.ANGLE_UNITS;this.applyEdit();this.selectPart(existing.id);return}
+      this.toast(this.inspectPart(this.state.parts.find((part)=>part.id===existing.id)!));return
     }
-
-    if(!changed){this.undoStack.pop();this.toast('Drag across empty floor');return}
-    this.applyEdit()
+    if(['shaft','rod','spring'].includes(this.selectedTool)){this.placeConnection(this.selectedTool as 'shaft'|'rod'|'spring',first,last,gesture.startPart,gesture.endPart);return}
+    if(this.selectedTool==='conveyor'){this.checkpoint();this.descriptor.parts.push({id:this.nextId('line'),type:'conveyor',pos:[first.x,first.y],path:gesture.tiles.map((point)=>[point.x,point.y])});this.applyEdit();return}
+    if(FIXTURE_TOOLS.includes(this.selectedTool as EnvironmentType)){if(!this.level.workshop)return;this.checkpoint();const fixture:EnvironmentDescriptor={id:this.nextId('fixture'),type:this.selectedTool as EnvironmentType,pos:[first.x,first.y],facing:'E'};if(fixture.type==='itemSource')fixture.resource='blank';this.descriptor.fixtures??=[];this.descriptor.fixtures.push(fixture);this.applyEdit();return}
+    if(gesture.startPart&&!['crank','cam'].includes(this.selectedTool)){this.toast('That layer is occupied');return}
+    this.checkpoint();const part:PartDescriptor={id:this.nextId('part'),type:this.selectedTool as PartDescriptor['type'],pos:[first.x,first.y],facing:'E'}
+    if(part.type==='crank'||part.type==='cam'){const mount=gesture.startPart;if(mount&&['motor','burner','smallGear','largeGear'].includes(mount.type))part.mountedOn=mount.id}
+    this.descriptor.parts.push(part);this.applyEdit()
   }
 
-  private programArm(tile:Point):void{
-    const mode=this.programming!;if(!mode.source){mode.source=tile;this.toast('Now tap the target');return}
-    const arm=this.descriptor.placements[mode.placementIndex];if(!arm||arm.type!=='arm'){this.programming=undefined;return}
-    this.checkpoint();arm.program??=[];arm.program.push([[mode.source.x,mode.source.y],[tile.x,tile.y]]);this.programming=undefined;this.applyEdit()
+  private placeConnection(type:'shaft'|'rod'|'spring',first:Point,last:Point,start?:PartState,end?:PartState):void{
+    const startEnv=this.environmentAt(first),endEnv=this.environmentAt(last)
+    if(type==='spring'){const anchor=startEnv?.type==='anchor'?startEnv:endEnv?.type==='anchor'?endEnv:undefined,target=start?.type==='slider'||start?.type==='lever'?start:end?.type==='slider'||end?.type==='lever'?end:undefined;if(!anchor||!target){this.toast('Drag from an anchor to a slider or lever');return}this.checkpoint();this.descriptor.connections.push({id:this.nextId('spring'),type,from:{partId:anchor.id,pin:'anchor'},to:{partId:target.id,pin:'input'},path:[]});this.applyEdit();return}
+    if(!start||!end||start.id===end.id){this.toast(type==='shaft'?'Drag between two axles':'Drag from a crank, cam, or rocker to a piston or rocker');return}
+    let from=start,to=end;if(type==='rod'&&!['crank','cam','lever'].includes(from.type))[from,to]=[to,from]
+    const connection:ConnectionDescriptor={id:this.nextId(type),type,from:{partId:from.id,pin:type==='shaft'?'axle':'pin'},to:{partId:to.id,pin:type==='shaft'&&to.type==='conveyor'?'drive':type==='shaft'?'axle':'slide'},path:gesturePath(first,last)}
+    this.checkpoint();this.descriptor.connections.push(connection);this.applyEdit()
   }
-
-  private radialAction(action:'delete'|'rotate'|'inspect'):void{
-    const menu=this.root.querySelector<HTMLElement>('.radial');if(menu)menu.hidden=true;const index=this.longPressIndex;if(index===undefined)return;const placement=this.descriptor.placements[index];if(!placement)return
-    if(action==='inspect'){this.toast(`${placement.type} · ${placement.facing??'E'}${placement.program?` · ${placement.program.length} pairs`:''}`);return}
-    this.checkpoint();if(action==='delete')this.descriptor.placements.splice(index,1);else{const directions:Direction[]=['N','E','S','W'];placement.facing=directions[(directions.indexOf(placement.facing??'E')+1)%4]}this.applyEdit()
-  }
-
-  private inspectBuilding(building: SimState['buildings'][number]):string{if(building.type==='smelter'||building.type==='assembler')return `${building.type}: ${building.input.length} in · ${building.output.length} out`;if(building.type==='outputPad')return building.countGoal===undefined?`${ITEM_LABELS[building.itemType]} output: ${displayedRate(building,this.state.tick)} / ${building.goalPerMin} per minute · hold every target for ${TUNING.RATE_WINDOW/TUNING.TICKS_PER_SECOND}s`:`${ITEM_LABELS[building.itemType]} output: ${building.totalDelivered} / ${building.countGoal} delivered`;return building.type}
-  private undo():void{const previous=this.undoStack.pop();if(!previous){this.toast('Nothing to undo');return}this.descriptor=previous;this.applyEdit()}
-  private requestRestart():void{
-    const button=this.root.querySelector<HTMLButtonElement>('[data-restart]')
-    if(!button)return
-    if(button.dataset.confirm!=='true'){
-      button.dataset.confirm='true';button.classList.add('confirming');button.textContent='?';button.ariaLabel='Confirm restart'
-      this.toast('Tap restart again to clear this map')
-      window.clearTimeout(this.restartConfirmTimer)
-      this.restartConfirmTimer=window.setTimeout(()=>this.clearRestartConfirmation(),8000)
-      return
-    }
-
-    this.clearRestartConfirmation()
-    this.checkpoint()
-    this.stopSimulation()
-    this.descriptor=this.authoredDescriptor()
-    this.state=createInitialState(this.level,this.descriptor)
-    this.previousState=this.state
-    this.paused=true;this.scoreShown=false;this.programming=undefined;this.longPressIndex=undefined
-    const play=this.root.querySelector<HTMLButtonElement>('[data-play]');if(play){play.textContent='▶';play.ariaLabel='Play'}
-    const radial=this.root.querySelector<HTMLElement>('.radial');if(radial)radial.hidden=true
-    const scoreLayer=this.root.querySelector<HTMLElement>('.score-layer');if(scoreLayer){scoreLayer.classList.remove('visible');scoreLayer.innerHTML=''}
-    this.updateHud();this.renderer?.render(this.state);this.persist();this.toast('Map restarted')
-  }
-  private clearRestartConfirmation():void{
-    if(this.restartConfirmTimer!==undefined){window.clearTimeout(this.restartConfirmTimer);this.restartConfirmTimer=undefined}
-    const button=this.root.querySelector<HTMLButtonElement>('[data-restart]')
-    if(button){delete button.dataset.confirm;button.classList.remove('confirming');button.textContent='↻';button.ariaLabel='Restart map'}
-  }
-  private toast(message:string):void{const toast=this.root.querySelector<HTMLElement>('.toast');if(!toast)return;toast.textContent=message;toast.classList.add('visible');window.setTimeout(()=>toast.classList.remove('visible'),1800)}
+  private nextDirection(value:Direction|undefined):Direction{const directions:Direction[]=['N','E','S','W'];return directions[(directions.indexOf(value??'E')+1)%4]!}
+  private inspectPart(part:PartState):string{return`${LABELS[part.type]} · ${part.powered?`${Math.abs(part.speed)} speed · ${part.torqueDemand}/${part.torqueAvailable} torque`:'not driven'}${part.jamReason?` · ${this.jamCopy(part)}`:''}`}
+  private radialAction(action:'delete'|'rotate'|'inspect'):void{const menu=this.root.querySelector<HTMLElement>('.radial');if(menu)menu.hidden=true;const connectionId=this.longPressConnectionId;if(connectionId){const connection=this.descriptor.connections.find((entry)=>entry.id===connectionId);this.longPressConnectionId=undefined;if(!connection)return;if(action==='inspect'){this.toast(`${LABELS[connection.type]} · ${this.state.connections.find((entry)=>entry.id===connection.id)?.active?'moving':'not moving'}`);return}if(action==='delete'){this.checkpoint();this.descriptor.connections=this.descriptor.connections.filter((entry)=>entry.id!==connection.id);this.selectConnection();this.applyEdit()}return}const id=this.longPressId;this.longPressId=undefined;if(!id)return;const part=this.descriptorPart(id);if(!part)return;if(action==='inspect'){const statePart=this.state.parts.find((entry)=>entry.id===id);if(statePart)this.toast(this.inspectPart(statePart));return}this.checkpoint();if(action==='delete'){this.descriptor.parts=this.descriptor.parts.filter((entry)=>entry.id!==id);this.descriptor.connections=this.descriptor.connections.filter((entry)=>entry.from.partId!==id&&entry.to.partId!==id);this.selectPart()}else part.facing=this.nextDirection(part.facing);this.applyEdit()}
+  private undo():void{const descriptor=this.undoStack.pop();if(!descriptor){this.toast('Nothing to undo');return}this.descriptor=descriptor;this.selectPart();this.applyEdit()}
+  private requestRestart():void{const button=this.root.querySelector<HTMLButtonElement>('[data-restart]');if(!button)return;if(button.dataset.confirm!=='true'){button.dataset.confirm='true';button.classList.add('confirming');button.textContent='?';button.ariaLabel='Confirm restart';this.toast('Tap restart again to clear this machine');clearTimeout(this.restartTimer);this.restartTimer=window.setTimeout(()=>this.clearRestart(),8000);return}this.clearRestart();this.checkpoint();this.descriptor=this.authoredDescriptor();this.state=createInitialState(this.level,this.descriptor);this.previousState=this.state;this.scoreShown=false;this.setPaused(true);this.updateHud();this.renderer?.render(this.state);this.persist()}
+  private clearRestart():void{if(this.restartTimer!==undefined)clearTimeout(this.restartTimer);this.restartTimer=undefined;const button=this.root.querySelector<HTMLButtonElement>('[data-restart]');if(button){delete button.dataset.confirm;button.classList.remove('confirming');button.textContent='↻';button.ariaLabel='Restart machine'}}
+  private toast(message:string):void{const toast=this.root.querySelector<HTMLElement>('.toast');if(!toast)return;toast.textContent=message;toast.classList.add('visible');setTimeout(()=>toast.classList.remove('visible'),2200)}
   private persist():void{if(!this.level||!this.state)return;saveLevel(this.level.id,{descriptor:this.descriptor,state:this.state,paused:this.paused,simulationSpeed:this.simulationSpeed,selectedTool:this.selectedTool,savedAt:Date.now()})}
-
-  private onVictory():void{
-    const first=!this.profile.solved[this.level.id];this.scoreShown=true;recordVictory(this.profile,this.level.id,this.state);this.sound.event('victory');void Haptics.impact({style:ImpactStyle.Medium}).catch(()=>{});logEvent('level_victory',this.level.id);if(this.level.id==='3.4')logEvent('solution_school',this.level.id,classifyCrosswinds(this.descriptor));const layer=this.root.querySelector<HTMLElement>('.score-layer');if(layer)showScorePanel(layer,this.state,first,()=>{});this.persist()
-  }
-
-  private showMap():void{this.clearRestartConfirmation();this.persist();this.stopSimulation();this.renderer?.destroy();this.renderer=undefined;renderNetworkMap(this.root,LEVELS,this.profile,(id)=>void this.openLevel(id))}
+  private onVictory():void{const first=!this.profile.solved[this.level.id];this.scoreShown=true;recordVictory(this.profile,this.level.id,this.state);this.sound.event('victory');void Haptics.impact({style:ImpactStyle.Medium}).catch(()=>{});logEvent('contract_complete',this.level.id);const layer=this.root.querySelector<HTMLElement>('.score-layer'),index=LEVELS.findIndex((level)=>level.id===this.level.id),next=index>=0?LEVELS[index+1]:undefined;if(layer)showScorePanel(layer,this.state,first,()=>{},next?()=>void this.openLevel(next.id):undefined);this.persist()}
+  private showMap():void{this.persist();this.stopLoop();this.renderer?.destroy();this.renderer=undefined;renderNetworkMap(this.root,LEVELS,this.profile,(id)=>void this.openLevel(id))}
 }
 
-const root=document.querySelector<HTMLElement>('#app')
-if(!root)throw new Error('Missing app root')
-new MiniFactoryApp(root)
+function gesturePath(from:Point,to:Point):[number,number][]{const result:[number,number][]=[[from.x,from.y]],cursor={...from};while(cursor.x!==to.x){cursor.x+=Math.sign(to.x-cursor.x);result.push([cursor.x,cursor.y])}while(cursor.y!==to.y){cursor.y+=Math.sign(to.y-cursor.y);result.push([cursor.x,cursor.y])}return result}
+function escapeHtml(value:string):string{return value.replace(/[&<>"']/g,(character)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[character]!))}
+const root=document.querySelector<HTMLElement>('#app');if(!root)throw new Error('Missing app root');new MiniFactoryApp(root)

@@ -1,0 +1,12 @@
+{
+  "id": "2.3", "name": "Rhythm", "chapter": 2,
+  "teaches": "arm programs as sequences",
+  "grid": { "w": 11, "h": 9 }, "terrain": [],
+  "fixed": [
+    { "type": "oreNode", "item": "copperOre", "pos": [0,4], "facing": "E" },
+    { "type": "smelter", "pos": [6,3], "facing": "E" },
+    { "type": "smelter", "pos": [6,5], "facing": "E" },
+    { "type": "outputPad", "item": "copperPlate", "pos": [10,4], "facing": "E", "goalPerMin": 24 }
+  ],
+  "allowedVerbs": ["belt", "arm"], "histogramMetrics": ["tiles", "buildings", "rate"]
+}

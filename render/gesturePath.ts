@@ -49,3 +49,10 @@ export function extendGridPath(current: Point[], target: Point): Point[] {
 export function isStationaryLongPress(durationMs: number, pointerTravelled: boolean, tileCount: number): boolean {
   return durationMs >= 550 && !pointerTravelled && tileCount === 1
 }
+
+/** Direction in which material leaves a conveyor cell, including its terminal cell. */
+export function pathDirection(path:Point[],index:number):Point{
+  const current=path[index];if(!current)return{x:1,y:0}
+  const next=path[index+1];if(next)return{x:Math.sign(next.x-current.x),y:Math.sign(next.y-current.y)}
+  const previous=path[index-1];return previous?{x:Math.sign(current.x-previous.x),y:Math.sign(current.y-previous.y)}:{x:1,y:0}
+}

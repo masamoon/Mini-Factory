@@ -1,116 +1,102 @@
 import { TUNING } from './config'
-import { chebyshev, inArmReach, pointKey } from './geometry'
+import { ATTACHMENT_TYPES, descriptorPoint, partFootprint, ROTARY_TYPES } from './parts'
+import { manhattan, pointKey } from './geometry'
 import type {
-  Building, Catcher, Direction, Fan, FixedDescriptor, ItemType, LevelDefinition,
-  Machine, PlacementDescriptor, Point, SimState, SolutionDescriptor
+  ConnectionDescriptor, ConnectionState, Direction, EnvironmentDescriptor, EnvironmentState,
+  LevelDefinition, PartDescriptor, PartState, PinRef, ResourceType, SimState, SolutionDescriptor
 } from './types'
 
-const ITEM_MASS: Record<ItemType, number> = {
-  copperOre: 2, copperPlate: 3, circuit: 1, tinOre: 1,
-  moltenCopper: 2, emptyMold: 1, castPart: 3
-}
+const RESOURCE_TYPES:ResourceType[]=['fuelPellet','blank','stampedPart']
+const direction=(value:Direction|undefined):Direction=>value??'E'
 
-export function itemMass(type: ItemType): number { return ITEM_MASS[type] }
-
-function facing(value: Direction | undefined): Direction { return value ?? 'E' }
-
-function fixedBuilding(id: number, descriptor: FixedDescriptor): Building {
-  const pos = { x: descriptor.pos[0], y: descriptor.pos[1] }
-  const base = { id, pos, facing: facing(descriptor.facing), fixed: true }
-  switch (descriptor.type) {
-    case 'oreNode': return { ...base, type: 'oreNode', itemType: descriptor.item ?? 'copperOre', cooldown: 0, patternIndex: 0 }
-    case 'outputPad': return {
-      ...base, type: 'outputPad', itemType: descriptor.item ?? 'copperOre', goalPerMin: descriptor.goalPerMin ?? 0,
-      countGoal: descriptor.countGoal, deliveryTicks: [], totalDelivered: 0, bestRate: 0
-    }
-    case 'smelter':
-    case 'assembler': return machine(id, descriptor.type, pos, facing(descriptor.facing), true)
-    case 'fan': return {
-      ...base, type: 'fan', pulsePhase: descriptor.pulsePhase ?? 0,
-      periodTicks: descriptor.periodTicks ?? TUNING.FAN_ACTIVE_TICKS + TUNING.FAN_INACTIVE_TICKS,
-      activeTicks: descriptor.activeTicks ?? TUNING.FAN_ACTIVE_TICKS,
-      pulseStrength: TUNING.FAN_PULSE_STRENGTH
-    }
+function partState(descriptor:PartDescriptor,fixed:boolean):PartState{
+  return{
+    id:descriptor.id,type:descriptor.type,pos:descriptorPoint(descriptor),facing:direction(descriptor.facing),
+    path:(descriptor.path??[]).map(([x,y])=>({x,y})),mountedOn:descriptor.mountedOn,
+    phaseOffset:descriptor.phaseOffset??0,fixed,powered:false,direction:1,speed:0,phase:0,
+    torqueAvailable:0,torqueDemand:0,linearPosition:0,previousLinearPosition:0,
+    completedCycles:0,fuelTicks:0,buffer:[]
   }
 }
 
-function machine(id: number, type: 'smelter' | 'assembler', pos: Point, direction: Direction, fixed: boolean): Machine {
-  return {
-    id, type, pos, facing: direction, fixed, input: [], output: [], workTimer: 0,
-    completedCycles: 0, starvedTicks: 0, blockedTicks: 0, recentCycleTicks: []
-  }
+function connectionState(descriptor:ConnectionDescriptor):ConnectionState{
+  return{id:descriptor.id,type:descriptor.type,from:{...descriptor.from},to:{...descriptor.to},path:(descriptor.path??[]).map(([x,y])=>({x,y})),active:false}
 }
 
-function placementBuilding(id: number, descriptor: PlacementDescriptor): Building {
-  const pos = { x: descriptor.pos[0], y: descriptor.pos[1] }
-  const direction = facing(descriptor.facing)
-  switch (descriptor.type) {
-    case 'belt': return { id, type: 'belt', pos, facing: direction, fixed: false, mergeCursor: 0 }
-    case 'smelter':
-    case 'assembler': return machine(id, descriptor.type, pos, direction, false)
-    case 'arm': return {
-      id, type: 'arm', pos, facing: direction, fixed: false,
-      program: (descriptor.program ?? []).map(([source, target]) => ({
-        source: { x: source[0], y: source[1] }, target: { x: target[0], y: target[1] }
-      })),
-      programIndex: 0, phaseOffset: descriptor.phaseOffset ?? 0, stalled: false, idleBeats: 0
-    }
-    case 'launcher': return {
-      id, type: 'launcher', pos, facing: direction, fixed: false, input: [], cooldown: 0,
-      landingTile: descriptor.landingTile ? { x: descriptor.landingTile[0], y: descriptor.landingTile[1] } : pos
-    }
-    case 'catcher': return { id, type: 'catcher', pos, facing: direction, fixed: false, buffer: [] } satisfies Catcher
-    case 'fan': return {
-      id, type: 'fan', pos, facing: direction, fixed: false, pulsePhase: 0,
-      periodTicks: TUNING.FAN_ACTIVE_TICKS + TUNING.FAN_INACTIVE_TICKS,
-      activeTicks: TUNING.FAN_ACTIVE_TICKS, pulseStrength: TUNING.FAN_PULSE_STRENGTH
-    } satisfies Fan
-  }
+function deliveredRecord():Record<ResourceType,number>{return{fuelPellet:0,blank:0,stampedPart:0}}
+function environmentState(descriptor:EnvironmentDescriptor):EnvironmentState{
+  return{id:descriptor.id,type:descriptor.type,pos:{x:descriptor.pos[0],y:descriptor.pos[1]},facing:direction(descriptor.facing),resource:descriptor.resource,
+    periodTicks:descriptor.periodTicks??TUNING.RESOURCE_SPAWN_TICKS,cooldown:0,load:descriptor.load??8,pressure:descriptor.pressure??1,
+    value:0,cycles:0,delivered:deliveredRecord(),active:false}
 }
 
-export function validateDescriptor(level: LevelDefinition, descriptor: SolutionDescriptor): string[] {
-  const errors: string[] = []
-  if (descriptor.v !== 1) errors.push('Unsupported solution version')
-  if (descriptor.levelId !== level.id) errors.push('Solution belongs to another level')
-  const occupied = new Set(level.fixed.map((entry) => pointKey({ x: entry.pos[0], y: entry.pos[1] })))
-  const blocked = new Set(level.terrain.filter((entry) => entry.type === 'rock').flatMap((entry) => entry.tiles.map(([x, y]) => `${x},${y}`)))
-  for (const placement of descriptor.placements) {
-    const point = { x: placement.pos[0], y: placement.pos[1] }
-    const key = pointKey(point)
-    if (point.x < 0 || point.y < 0 || point.x >= level.grid.w || point.y >= level.grid.h) errors.push(`Placement outside board at ${key}`)
-    if (occupied.has(key) || blocked.has(key)) errors.push(`Blocked placement at ${key}`)
-    if (!level.allowedVerbs.includes(placement.type as never) && placement.type !== 'smelter' && placement.type !== 'assembler') errors.push(`${placement.type} is locked`)
-    if (placement.type === 'belt' && level.terrain.some((terrain) => terrain.type === 'chasm' && terrain.tiles.some(([x, y]) => x === point.x && y === point.y))) errors.push(`Belt cannot cross chasm at ${key}`)
-    if (placement.type === 'launcher' && placement.landingTile && chebyshev(point, { x: placement.landingTile[0], y: placement.landingTile[1] }) > TUNING.LAUNCHER_RANGE) errors.push(`Launcher range exceeded at ${key}`)
-    if (placement.type === 'arm') {
-      if ((placement.program?.length ?? 0) > TUNING.ARM_MAX_PROGRAM) errors.push(`Arm program too long at ${key}`)
-      for (const pair of placement.program ?? []) {
-        if (!inArmReach(point, { x: pair[0][0], y: pair[0][1] }) || !inArmReach(point, { x: pair[1][0], y: pair[1][1] })) errors.push(`Arm target out of reach at ${key}`)
+function inside(level:LevelDefinition,point:{x:number;y:number}):boolean{return point.x>=0&&point.y>=0&&point.x<level.grid.w&&point.y<level.grid.h}
+function orthogonalPath(path:[number,number][]):boolean{return path.every((point,index)=>index===0||manhattan({x:point[0],y:point[1]},{x:path[index-1]![0],y:path[index-1]![1]})===1)}
+function endpointExists(ref:PinRef,parts:PartDescriptor[],environment:EnvironmentDescriptor[]):boolean{return parts.some((part)=>part.id===ref.partId)||environment.some((entry)=>entry.id===ref.partId)}
+
+export function validateDescriptor(level:LevelDefinition,descriptor:SolutionDescriptor):string[]{
+  const errors:string[]=[]
+  if(descriptor.v!==2)errors.push('Unsupported solution version')
+  if(descriptor.levelId!==level.id)errors.push('Solution belongs to another level')
+  const fixtures=level.workshop?(descriptor.fixtures??[]):[]
+  if(!level.workshop&&descriptor.fixtures?.length)errors.push('Fixtures are workshop-only')
+  const allParts=[...level.fixedParts,...descriptor.parts]
+  const allEnvironment=[...level.environment,...fixtures]
+  const ids=new Set<string>()
+  for(const entry of [...allParts,...allEnvironment,...descriptor.connections]){
+    if(!entry.id.trim())errors.push('Every part and connection needs an id')
+    if(ids.has(entry.id))errors.push(`Duplicate id ${entry.id}`)
+    ids.add(entry.id)
+  }
+  const rocks=new Set(level.terrain.flatMap((entry)=>entry.tiles.map(([x,y])=>`${x},${y}`)))
+  const blockers=new Set(allEnvironment.filter((entry)=>entry.type==='blocker').map((entry)=>`${entry.pos[0]},${entry.pos[1]}`))
+  const occupied=new Map<string,string>()
+  for(const part of allParts){
+    if(!level.fixedParts.includes(part)&&!level.workshop&&!level.allowedParts.includes(part.type))errors.push(`${part.type} is locked`)
+    if(part.type==='conveyor'){
+      if(!part.path?.length)errors.push(`Conveyor ${part.id} needs a path`)
+      if(part.path&&!orthogonalPath(part.path))errors.push(`Conveyor ${part.id} path must be orthogonal`)
+    }
+    if(ATTACHMENT_TYPES.includes(part.type)&&part.mountedOn){
+      const mount=allParts.find((entry)=>entry.id===part.mountedOn)
+      if(!mount||!['motor','burner','smallGear','largeGear'].includes(mount.type))errors.push(`${part.id} has an invalid rotary mount`)
+      else if(!partFootprint(mount).some((point)=>point.x===part.pos[0]&&point.y===part.pos[1]))errors.push(`${part.id} must share an anchor with ${mount.id}`)
+    }else for(const point of partFootprint(part)){
+      const key=pointKey(point)
+      if(!inside(level,point))errors.push(`${part.id} is outside the board`)
+      if(rocks.has(key)||blockers.has(key))errors.push(`${part.id} is blocked at ${key}`)
+      if(part.type!=='conveyor'){
+        const other=occupied.get(key)
+        if(other)errors.push(`${part.id} overlaps ${other}`)
+        else occupied.set(key,part.id)
       }
     }
-    occupied.add(key)
   }
+  for(const connection of descriptor.connections){
+    if(!level.workshop&&!level.allowedParts.includes(connection.type))errors.push(`${connection.type} is locked`)
+    if(!endpointExists(connection.from,allParts,allEnvironment)||!endpointExists(connection.to,allParts,allEnvironment))errors.push(`${connection.id} has a missing endpoint`)
+    const from=allParts.find((part)=>part.id===connection.from.partId),to=allParts.find((part)=>part.id===connection.to.partId)
+    if(connection.type==='shaft'&&(!from||!to||!ROTARY_TYPES.includes(from.type)||!ROTARY_TYPES.includes(to.type)))errors.push(`${connection.id} needs two rotary endpoints`)
+    if(connection.type==='rod'&&(!from||!to||!['crank','cam','lever'].includes(from.type)||!['slider','lever'].includes(to.type)))errors.push(`${connection.id} needs a crank, cam, or rocker driving a piston or rocker`)
+    if(connection.type==='spring'&&!allEnvironment.some((entry)=>entry.id===connection.from.partId&&entry.type==='anchor')&&!allEnvironment.some((entry)=>entry.id===connection.to.partId&&entry.type==='anchor'))errors.push(`${connection.id} needs an anchor`)
+    if(from&&to&&manhattan(descriptorPoint(from),descriptorPoint(to))>TUNING.MAX_ROD_REACH&&connection.type!=='shaft')errors.push(`${connection.id} exceeds reach`)
+    if(connection.path&&!orthogonalPath(connection.path))errors.push(`${connection.id} path must be orthogonal`)
+  }
+  for(const resource of RESOURCE_TYPES)void resource
   return errors
 }
 
-export function createInitialState(level: LevelDefinition, descriptor: SolutionDescriptor = { v: 1, levelId: level.id, placements: [] }): SimState {
-  const errors = validateDescriptor(level, descriptor)
-  if (errors.length) throw new Error(errors.join('; '))
-  let nextEntityId = 1
-  const buildings: Building[] = []
-  for (const fixed of level.fixed) buildings.push(fixedBuilding(nextEntityId++, fixed))
-  for (const placement of descriptor.placements) buildings.push(placementBuilding(nextEntityId++, placement))
-  buildings.sort((a, b) => a.id - b.id)
-  return {
-    version: 1, levelId: level.id, tick: 0, width: level.grid.w, height: level.grid.h,
-    terrain: level.terrain.flatMap((entry) => entry.tiles.map(([x, y]) => ({ type: entry.type, pos: { x, y } }))),
-    buildings, items: [], nextEntityId,
-    goal: { achievedTicks: 0, victory: false, steadyStateRate: 0 },
-    metrics: {
-      leaks: 0, armStalls: 0,
-      tilesUsed: descriptor.placements.length,
-      buildingsUsed: descriptor.placements.filter((entry) => entry.type !== 'belt').length,
-      bestRate: 0
-    }
+export function createInitialState(level:LevelDefinition,descriptor:SolutionDescriptor={v:2,levelId:level.id,parts:[],connections:[]}):SimState{
+  const errors=validateDescriptor(level,descriptor);if(errors.length)throw new Error(errors.join('; '))
+  const parts=[...level.fixedParts.map((part)=>partState(part,true)),...descriptor.parts.map((part)=>partState(part,false))]
+  const footprint=new Set(descriptor.parts.flatMap((part)=>partFootprint(part).map(pointKey)))
+  for(const connection of descriptor.connections)for(const point of connection.path??[])footprint.add(`${point[0]},${point[1]}`)
+  return{
+    version:2,levelId:level.id,levelRevision:level.revision,tick:0,width:level.grid.w,height:level.grid.h,
+    terrain:level.terrain.flatMap((entry)=>entry.tiles.map(([x,y])=>({x,y}))),parts,
+    connections:descriptor.connections.map(connectionState),resources:[],
+    environment:[...level.environment,...(level.workshop?(descriptor.fixtures??[]):[])].map(environmentState),nextResourceId:1,
+    contract:level.contract,goal:{victory:false,clauses:[],sequence:[],processed:0},
+    metrics:{partCount:descriptor.parts.length+descriptor.connections.length,footprint:footprint.size,completionTicks:0,fuelConsumed:0,jamTicks:0}
   }
 }

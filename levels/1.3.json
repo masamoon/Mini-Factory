@@ -1,12 +1,9 @@
 {
-  "id": "1.3", "name": "Two into one", "chapter": 1,
-  "teaches": "merging and throughput math",
-  "grid": { "w": 9, "h": 9 }, "terrain": [],
-  "fixed": [
-    { "type": "oreNode", "item": "copperOre", "pos": [0,2], "facing": "E" },
-    { "type": "oreNode", "item": "copperOre", "pos": [0,6], "facing": "E" },
-    { "type": "smelter", "pos": [5,4], "facing": "E" },
-    { "type": "outputPad", "item": "copperPlate", "pos": [8,4], "facing": "E", "goalPerMin": 20 }
-  ],
-  "allowedVerbs": ["belt"], "histogramMetrics": ["tiles", "buildings", "rate"]
+  "id":"1.3","name":"Crank and Piston","chapter":1,"teaches":"This is the core of a reciprocating engine: a crankpin turns, the connecting rod transfers its motion, and a guided piston moves through one complete out-and-back cycle.",
+  "buildHint":"Mount the crank directly on the powered gear. Then connect: crankpin → connecting rod → piston.",
+  "grid":{"w":9,"h":7},"terrain":[],
+  "fixedParts":[{"id":"motor","type":"motor","pos":[1,3],"facing":"E"}],
+  "environment":[{"id":"stroke","type":"linearSensor","pos":[6,3]}],
+  "allowedParts":["smallGear","largeGear","shaft","crank","rod","slider"],
+  "contract":{"title":"Run the piston through six complete cycles","clauses":[{"id":"six-strokes","kind":"strokes","sensorId":"stroke","count":6}]}
 }

@@ -1,0 +1,6 @@
+{
+  "id":"workshop","name":"Engine Workshop","chapter":3,"teaches":"Free-build industrial engines, pumps, gearboxes, presses, and power units with mounted mechanisms and measured loads.",
+  "grid":{"w":15,"h":11},"terrain":[],"fixedParts":[],"environment":[],
+  "allowedParts":["motor","burner","smallGear","largeGear","shaft","crank","rod","slider","lever","spring","cam","conveyor"],
+  "workshop":true
+}

@@ -1,11 +1,9 @@
 {
-  "id": "3.2", "name": "The catch", "chapter": 3,
-  "teaches": "catchers and leak feedback",
-  "grid": { "w": 11, "h": 8 },
-  "terrain": [{ "type": "rock", "tiles": [[8,2],[9,2],[10,2],[8,4],[9,4],[10,4]] }],
-  "fixed": [
-    { "type": "oreNode", "item": "copperOre", "pos": [0,3], "facing": "E" },
-    { "type": "outputPad", "item": "copperOre", "pos": [10,3], "facing": "E", "goalPerMin": 15 }
-  ],
-  "allowedVerbs": ["belt", "arm", "launcher", "catcher"], "histogramMetrics": ["tiles", "buildings", "rate"]
+  "id":"3.2","name":"Twin Pump House","chapter":3,"teaches":"Two pump cylinders share one drive, but their placement leaves room for many linkages. Build a mechanism that keeps both reservoirs charged at the same time.",
+  "buildHint":"A shared crank, separate cranks, or rocker relays can all divide reciprocating motion.",
+  "grid":{"w":13,"h":9},"terrain":[],
+  "fixedParts":[{"id":"motor","type":"motor","pos":[1,4],"facing":"E"}],
+  "environment":[{"id":"north-pump","type":"pump","pos":[11,2],"load":8,"pressure":2},{"id":"south-pump","type":"pump","pos":[11,6],"load":8,"pressure":2},{"id":"north-anchor","type":"anchor","pos":[7,0]},{"id":"south-anchor","type":"anchor","pos":[7,8]}],
+  "allowedParts":["motor","burner","smallGear","largeGear","shaft","crank","rod","slider","lever","spring","cam","conveyor"],
+  "contract":{"title":"Charge and hold both pump circuits","clauses":[{"id":"north","kind":"pump","pumpId":"north-pump","cycles":4,"pressure":600,"holdTicks":50},{"id":"south","kind":"pump","pumpId":"south-pump","cycles":4,"pressure":600,"holdTicks":50}]}
 }

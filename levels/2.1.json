@@ -1,11 +1,9 @@
 {
-  "id": "2.1", "name": "Handoff", "chapter": 2,
-  "teaches": "arm placement and source-target programming",
-  "grid": { "w": 9, "h": 7 },
-  "terrain": [{ "type": "chasm", "tiles": [[4,0],[4,1],[4,2],[4,3],[4,4],[4,5],[4,6]] }],
-  "fixed": [
-    { "type": "oreNode", "item": "copperOre", "pos": [0,3], "facing": "E" },
-    { "type": "outputPad", "item": "copperOre", "pos": [8,3], "facing": "E", "goalPerMin": 12 }
-  ],
-  "allowedVerbs": ["belt", "arm"], "histogramMetrics": ["tiles", "buildings", "rate"]
+  "id":"2.1","revision":2,"name":"Camshaft Timing","chapter":2,"teaches":"Cams fixed to one driven camshaft operate followers at precise phases. Set the second lobe half a turn from the first to alternate intake and exhaust events.",
+  "buildHint":"Build one visible shaft line: drive gear → shaft → intake cam → shaft → exhaust cam. Set the cam lobes 180° apart.",
+  "grid":{"w":10,"h":8},"terrain":[],
+  "fixedParts":[{"id":"motor","type":"motor","pos":[1,2],"facing":"E"}],
+  "environment":[{"id":"tick-a","type":"timingSensor","pos":[5,2]},{"id":"tick-b","type":"timingSensor","pos":[7,2]}],
+  "allowedParts":["smallGear","largeGear","shaft","crank","rod","slider","lever","spring","cam"],"unlocksOnVictory":["cam"],
+  "contract":{"title":"Alternate intake and exhaust valve events","clauses":[{"id":"clock","kind":"sequence","sensorIds":["tick-a","tick-b"],"cycles":6,"toleranceTicks":2}]}
 }

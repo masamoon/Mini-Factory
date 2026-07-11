@@ -1,0 +1,9 @@
+{
+  "id":"4.1","name":"Engine House","chapter":4,"teaches":"Fuel handling is auxiliary; the contract is two useful combustion outputs with opposite rotation. Arrange the engine house so both duties remain supplied.",
+  "buildHint":"First make fuel delivery self-sustaining, then choose a compact or distributed output train.",
+  "grid":{"w":14,"h":9},"terrain":[],
+  "fixedParts":[{"id":"starter","type":"motor","pos":[1,4],"facing":"E"},{"id":"burner","type":"burner","pos":[6,1],"facing":"S"}],
+  "environment":[{"id":"fuel-source","type":"itemSource","pos":[0,1],"facing":"E","resource":"fuelPellet","periodTicks":18},{"id":"upper-output","type":"rotarySensor","pos":[11,3]},{"id":"lower-output","type":"rotarySensor","pos":[11,6]}],
+  "allowedParts":["motor","burner","smallGear","largeGear","shaft","crank","rod","slider","lever","spring","cam","conveyor"],
+  "contract":{"title":"Commission the counter-rotating engine-house outputs","clauses":[{"id":"upper","kind":"rotate","sensorId":"upper-output","turns":12,"direction":1},{"id":"lower","kind":"rotate","sensorId":"lower-output","turns":12,"direction":-1}]}
+}

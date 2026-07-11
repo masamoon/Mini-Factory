@@ -1,0 +1,9 @@
+{
+  "id":"4.3","name":"Parallel Lines","chapter":4,"teaches":"Two production lines share the same floor and must meet equal quotas. Build them as twins, specialize each drive, or cross-connect the machinery.",
+  "buildHint":"Each die needs timed ram motion and each line needs continuous feed. The architecture is yours.",
+  "grid":{"w":14,"h":10},"terrain":[],
+  "fixedParts":[{"id":"north-motor","type":"motor","pos":[1,4],"facing":"E"},{"id":"south-motor","type":"motor","pos":[3,5],"facing":"E"}],
+  "environment":[{"id":"north-source","type":"itemSource","pos":[0,2],"facing":"E","resource":"blank","periodTicks":20},{"id":"north-die","type":"pressDie","pos":[6,2],"load":10},{"id":"north-bin","type":"outputBin","pos":[12,2]},{"id":"south-source","type":"itemSource","pos":[0,7],"facing":"E","resource":"blank","periodTicks":20},{"id":"south-die","type":"pressDie","pos":[6,7],"load":10},{"id":"south-bin","type":"outputBin","pos":[12,7]}],
+  "allowedParts":["motor","burner","smallGear","largeGear","shaft","crank","rod","slider","lever","spring","cam","conveyor"],
+  "contract":{"title":"Meet both production quotas","clauses":[{"id":"stamp","kind":"process","count":8},{"id":"north-delivery","kind":"deliver","binId":"north-bin","resource":"stampedPart","count":4},{"id":"south-delivery","kind":"deliver","binId":"south-bin","resource":"stampedPart","count":4}]}
+}

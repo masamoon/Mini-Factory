@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { extendGridPath, isStationaryLongPress } from './gesturePath'
+import { extendGridPath, isStationaryLongPress, pathDirection } from './gesturePath'
 
 describe('snapped board gestures',()=>{
   it('fills tiles skipped by a fast release',()=>{
@@ -24,5 +24,11 @@ describe('snapped board gestures',()=>{
     expect(isStationaryLongPress(900,true,6)).toBe(false)
     expect(isStationaryLongPress(900,false,6)).toBe(false)
     expect(isStationaryLongPress(900,false,1)).toBe(true)
+  })
+
+  it('keeps the dragged direction on the final conveyor cell',()=>{
+    const east=[{x:1,y:2},{x:2,y:2},{x:3,y:2}],north=[{x:4,y:4},{x:4,y:3},{x:4,y:2}]
+    expect(east.map((_,index)=>pathDirection(east,index))).toEqual([{x:1,y:0},{x:1,y:0},{x:1,y:0}])
+    expect(north.map((_,index)=>pathDirection(north,index))).toEqual([{x:0,y:-1},{x:0,y:-1},{x:0,y:-1}])
   })
 })

@@ -11,9 +11,10 @@ Deno.serve(async (request: Request) => {
   const result = validateSubmission(level, body.descriptor, body.metrics)
   if (!result.accepted) return Response.json(result, { status: 422 })
   const supabase = createClient(Deno.env.get('SUPABASE_URL'), Deno.env.get('SUPABASE_SERVICE_ROLE_KEY'))
-  const { error } = await supabase.from('solutions').upsert({
-    device_id: body.deviceId, level_id: level.id, kind: body.kind ?? 'best', descriptor: body.descriptor,
-    ...result.metrics, state_hash: result.stateHash
+  const { error } = await supabase.from('mechanism_solutions').upsert({
+    device_id: body.deviceId, level_id: level.id, kind: body.kind ?? 'best', descriptor_version: 2, descriptor: body.descriptor,
+    part_count: result.metrics.partCount, footprint: result.metrics.footprint, completion_ticks: result.metrics.completionTicks,
+    fuel_consumed: result.metrics.fuelConsumed, jam_ticks: result.metrics.jamTicks, state_hash: result.stateHash
   }, { onConflict: 'device_id,level_id,kind' })
   return error ? Response.json({ error: error.message }, { status: 500 }) : Response.json(result)
 })

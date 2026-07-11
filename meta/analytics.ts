@@ -1,6 +1,6 @@
 export interface AnalyticsEvent { name: string; levelId: string; value?: string; at: number }
 
-const KEY = 'mini-factory:analytics:v1'
+const KEY = 'mini-factory:analytics:v2'
 
 export function logEvent(name: string, levelId: string, value?: string): void {
   let events: AnalyticsEvent[] = []

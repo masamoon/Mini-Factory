@@ -1,0 +1,14 @@
+{
+  "id": "4.4", "name": "Boxer six", "chapter": 4,
+  "teaches": "designing a compact six-cylinder engine whose parts move as one clockwork whole",
+  "grid": { "w": 13, "h": 9 },
+  "terrain": [
+    { "type": "rock", "tiles": [[1,2],[1,6],[11,2],[11,6],[2,1],[10,1],[2,7],[10,7]] }
+  ],
+  "fixed": [
+    { "type": "crankshaft", "pos": [6,4], "facing": "E" }
+  ],
+  "motionGoal": { "pistonCount": 6, "holdTicks": 100, "rpm": 900 },
+  "allowedVerbs": ["cogwheel", "piston"],
+  "histogramMetrics": ["buildings", "rate"]
+}

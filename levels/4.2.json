@@ -1,0 +1,9 @@
+{
+  "id":"4.2","name":"Balanced Works","chapter":4,"teaches":"Two heavy guided loads must rise and remain held together. Design a balanced transmission that divides limited motor torque without stalling.",
+  "buildHint":"Both hold timers reset when either load drops. Reduction, shared motion, and separate branches are all available.",
+  "grid":{"w":13,"h":9},"terrain":[{"type":"rock","tiles":[[6,0],[6,1],[6,7],[6,8]]}],
+  "fixedParts":[{"id":"motor","type":"motor","pos":[1,4],"facing":"E"}],
+  "environment":[{"id":"north-lift","type":"linearSensor","pos":[10,2]},{"id":"north-weight","type":"weight","pos":[10,2],"load":18},{"id":"south-lift","type":"linearSensor","pos":[10,6]},{"id":"south-weight","type":"weight","pos":[10,6],"load":18}],
+  "allowedParts":["motor","burner","smallGear","largeGear","shaft","crank","rod","slider","lever","spring","cam","conveyor"],
+  "contract":{"title":"Raise and balance both loads","clauses":[{"id":"north","kind":"lift","sensorId":"north-lift","position":800,"holdTicks":40},{"id":"south","kind":"lift","sensorId":"south-lift","position":800,"holdTicks":40}]}
+}

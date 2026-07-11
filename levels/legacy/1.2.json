@@ -1,0 +1,11 @@
+{
+  "id": "1.2", "name": "The smelter", "chapter": 1,
+  "teaches": "machines have sides and belts snap to them",
+  "grid": { "w": 9, "h": 7 }, "terrain": [],
+  "fixed": [
+    { "type": "oreNode", "item": "copperOre", "pos": [0,3], "facing": "E" },
+    { "type": "smelter", "pos": [4,2], "facing": "E" },
+    { "type": "outputPad", "item": "copperPlate", "pos": [8,2], "facing": "E", "goalPerMin": 10 }
+  ],
+  "allowedVerbs": ["belt"], "histogramMetrics": ["tiles", "buildings", "rate"]
+}

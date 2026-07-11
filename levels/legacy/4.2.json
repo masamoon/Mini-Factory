@@ -1,0 +1,11 @@
+{
+  "id": "4.2", "name": "Opposed pair", "chapter": 4,
+  "teaches": "one driven cog can become the shared crank pin for opposed cylinders",
+  "grid": { "w": 9, "h": 7 }, "terrain": [],
+  "fixed": [
+    { "type": "crankshaft", "pos": [4,3], "facing": "E" }
+  ],
+  "motionGoal": { "pistonCount": 2, "holdTicks": 60, "rpm": 900 },
+  "allowedVerbs": ["cogwheel", "piston"],
+  "histogramMetrics": ["buildings", "rate"]
+}

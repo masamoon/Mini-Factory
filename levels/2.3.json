@@ -1,12 +1,8 @@
 {
-  "id": "2.3", "name": "Rhythm", "chapter": 2,
-  "teaches": "arm programs as sequences",
-  "grid": { "w": 11, "h": 9 }, "terrain": [],
-  "fixed": [
-    { "type": "oreNode", "item": "copperOre", "pos": [0,4], "facing": "E" },
-    { "type": "smelter", "pos": [6,3], "facing": "E" },
-    { "type": "smelter", "pos": [6,5], "facing": "E" },
-    { "type": "outputPad", "item": "copperPlate", "pos": [10,4], "facing": "E", "goalPerMin": 24 }
-  ],
-  "allowedVerbs": ["belt", "arm"], "histogramMetrics": ["tiles", "buildings", "rate"]
+  "id":"2.3","name":"Combustion Drive","chapter":2,"teaches":"An industrial combustion drive only produces shaft torque while fuel reaches its chamber. The feed conveyor is auxiliary equipment; the geared output is the machine's purpose.",
+  "grid":{"w":10,"h":8},"terrain":[],
+  "fixedParts":[{"id":"starter","type":"motor","pos":[1,3],"facing":"E"},{"id":"burner","type":"burner","pos":[7,1],"facing":"S"}],
+  "environment":[{"id":"fuel-source","type":"itemSource","pos":[0,1],"facing":"E","resource":"fuelPellet","periodTicks":18},{"id":"drive-output","type":"rotarySensor","pos":[7,5]}],
+  "allowedParts":["smallGear","largeGear","shaft","crank","rod","slider","lever","spring","cam","conveyor","burner"],"unlocksOnVictory":["burner"],
+  "contract":{"title":"Run the combustion output continuously for 30 seconds","clauses":[{"id":"run","kind":"sustain","sensorId":"drive-output","ticks":300}]}
 }

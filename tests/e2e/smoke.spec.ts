@@ -1,116 +1,33 @@
-import { expect, test } from '@playwright/test'
+import { expect,test,type Page } from '@playwright/test'
 
-test('boots directly into the first playable diorama',async({page})=>{
-  await page.goto('/');await expect(page.getByText('First delivery')).toBeVisible();await expect(page.getByLabel('Factory board')).toBeVisible();await expect(page.getByLabel('Play')).toBeVisible()
-  await expect(page.getByLabel('Simulation speed 1×')).toBeVisible()
-})
+async function board(page:Page,width:number,height:number){const canvas=page.locator('canvas'),box=await canvas.boundingBox();if(!box)throw new Error('Machine canvas has no layout box');const tileSize=Math.floor(Math.min(box.width/width,box.height/height)*.94),offsetX=(box.width-width*tileSize)/2,offsetY=(box.height-height*tileSize)/2;return{canvas,tile:(x:number,y:number)=>({x:box.x+offsetX+(x+.5)*tileSize,y:box.y+offsetY+(y+.5)*tileSize})}}
+async function select(page:Page,tool:string){await page.locator(`button[data-tool="${tool}"]`).click()}
+async function clickTile(page:Page,tile:(x:number,y:number)=>{x:number;y:number},x:number,y:number){const point=tile(x,y);await page.mouse.click(point.x,point.y)}
+async function dragTiles(page:Page,tile:(x:number,y:number)=>{x:number;y:number},from:[number,number],to:[number,number]){const a=tile(...from),b=tile(...to);await page.mouse.move(a.x,a.y);await page.mouse.down();await page.mouse.move(b.x,b.y,{steps:8});await page.mouse.up()}
+async function speed16(page:Page){for(const label of ['Simulation speed 1×','Simulation speed 2×','Simulation speed 4×','Simulation speed 8×'])await page.getByLabel(label).click()}
 
-test('cycles simulation speed',async({page})=>{
-  await page.goto('/')
-  await page.getByLabel('Simulation speed 1×').click()
-  await expect(page.getByLabel('Simulation speed 2×')).toHaveText('2×')
-  await page.getByLabel('Simulation speed 2×').click()
-  await expect(page.getByLabel('Simulation speed 4×')).toHaveText('4×')
-  await page.getByLabel('Simulation speed 4×').click()
-  await expect(page.getByLabel('Simulation speed 8×')).toHaveText('8×')
-  await page.getByLabel('Simulation speed 8×').click()
-  await expect(page.getByLabel('Simulation speed 16×')).toHaveText('16×')
-  await page.getByLabel('Simulation speed 16×').click()
-  await expect(page.getByLabel('Simulation speed 1×')).toHaveText('1×')
-})
+test('boots into the industrial campaign in neutral edit mode',async({page})=>{await page.goto('/');await expect(page.getByText('Gearbox Bench')).toBeVisible();const canvas=page.getByLabel('Machine workbench, 0 parts, 0 jammed');await expect(canvas).toBeVisible();await expect(canvas).toHaveAttribute('data-selected-tool','select');await expect(page.locator('button[data-tool="select"]')).toHaveClass(/selected/);await expect(page.locator('button[data-tool="smallGear"]')).toBeVisible();await expect(page.getByLabel('Play')).toBeVisible()})
 
-test('advances the fixed-step simulation at accelerated speed',async({page})=>{
-  await page.goto('/')
-  await page.getByLabel('Simulation speed 1×').click()
-  await page.getByLabel('Simulation speed 2×').click()
-  await page.getByLabel('Simulation speed 4×').click()
-  await page.getByLabel('Simulation speed 8×').click()
-  await page.getByLabel('Play').click()
-  await page.waitForTimeout(600)
-  await page.getByLabel('Pause').click()
-  const tick=await page.evaluate(()=>{
-    const saves=JSON.parse(localStorage.getItem('mini-factory:saves:v1')??'{}') as Record<string,{state:{tick:number}}>
-    return saves['1.1']?.state.tick??0
-  })
-  expect(tick).toBeGreaterThanOrEqual(70)
-})
+test('uses neutral edit mode to select and rotate without placing parts',async({page})=>{await page.goto('/?level=1.3');const {canvas,tile}=await board(page,9,7);await clickTile(page,tile,4,3);await expect(canvas).toHaveAttribute('data-part-count','0');await select(page,'slider');await clickTile(page,tile,6,3);await expect(canvas).toHaveAttribute('data-part-count','1');await select(page,'select');await clickTile(page,tile,6,3);await expect(canvas).toHaveAttribute('data-selected-part','part1');await expect(canvas).toHaveAttribute('data-selected-facing','E');await clickTile(page,tile,6,3);await expect(canvas).toHaveAttribute('data-part-count','1');await expect(canvas).toHaveAttribute('data-selected-facing','S');await clickTile(page,tile,8,6);await expect(canvas).toHaveAttribute('data-selected-part','');await select(page,'smallGear');await expect(canvas).toHaveAttribute('data-selected-tool','smallGear');await select(page,'smallGear');await expect(canvas).toHaveAttribute('data-selected-tool','select')})
 
-test('shows every output requirement and the stability hold',async({page})=>{
-  await page.goto('/')
-  await expect(page.getByText('Copper ore')).toBeVisible()
-  await expect(page.getByText('0 / 5')).toBeVisible()
-  await page.getByLabel('Network map').click()
-  await page.locator('[data-level="1.2"]').click()
-  await expect(page.getByText('Copper plate')).toBeVisible()
-  await expect(page.getByText('0 / 10/min')).toBeVisible()
-  await expect(page.getByText('All targets · hold 60s')).toBeVisible()
-})
+test('selects and deletes a return spring through a generous edit-mode touch target',async({page})=>{await page.goto('/?level=1.4');const {canvas,tile}=await board(page,11,8);await select(page,'lever');await clickTile(page,tile,5,3);await select(page,'spring');await dragTiles(page,tile,[5,6],[5,3]);await expect(canvas).toHaveAttribute('data-connection-count','1');await select(page,'select');await clickTile(page,tile,5,5);await expect(canvas).toHaveAttribute('data-selected-connection','spring1');await clickTile(page,tile,5,5);await expect(page.getByRole('button',{name:'Delete'})).toBeVisible();await page.getByRole('button',{name:'Delete'}).click();await expect(canvas).toHaveAttribute('data-connection-count','0');await expect(canvas).toHaveAttribute('data-selected-connection','')})
 
-test('draws slow belt drags and reorients an existing belt when extended',async({page})=>{
-  await page.goto('/')
-  const canvas=page.locator('canvas')
-  await expect(canvas).toHaveAttribute('data-belt-count','0')
-  const box=await canvas.boundingBox()
-  if(!box)throw new Error('Factory canvas has no layout box')
+test('explains why the rocker pump needs a motion relay',async({page})=>{await page.goto('/?level=1.3');const pistonInstructions=page.getByLabel('Contract instructions');await expect(pistonInstructions).toContainText('core of a reciprocating engine');await expect(pistonInstructions).toContainText('guided piston moves through one complete out-and-back cycle');await expect(page.getByText('Piston cycles')).toBeVisible();await page.goto('/?level=1.4');const instructions=page.getByLabel('Contract instructions');await expect(instructions).toContainText('farther apart than one connecting rod can reach');await expect(instructions).toContainText('rocker arm pivots between them to relay and reverse the motion');await expect(instructions).toContainText('Pistons are driven endpoints');await expect(instructions).toContainText('fixed crank → connecting rod → rocker arm → connecting rod → pump piston');await expect(instructions).toContainText('return spring is optional');await expect(page.getByText('Hold pump pressure',{exact:true})).toBeVisible();await expect(page.getByText('Relay the fixed crank motion, then hold pump pressure for 10 seconds',{exact:true})).toBeVisible()})
 
-  const tileSize=Math.floor(Math.min(box.width/9,box.height/7)*.94)
-  const offsetX=(box.width-9*tileSize)/2
-  const offsetY=(box.height-7*tileSize)/2
-  const tile=(x:number,y:number)=>({x:box.x+offsetX+(x+.5)*tileSize,y:box.y+offsetY+(y+.5)*tileSize})
+test('cycles fixed-step simulation speed',async({page})=>{await page.goto('/');await speed16(page);await page.getByLabel('Simulation speed 16×').click();await expect(page.getByLabel('Simulation speed 1×')).toHaveText('1×')})
 
-  const start=tile(1,3),end=tile(7,3)
-  await page.mouse.move(start.x,start.y)
-  await page.mouse.down()
-  await page.waitForTimeout(650)
-  await page.mouse.move(end.x,end.y,{steps:3})
-  await page.mouse.up()
-  await expect(canvas).toHaveAttribute('data-belt-count','7')
-  await expect(canvas).toHaveAttribute('data-belt-layout','1,3:E|2,3:E|3,3:E|4,3:E|5,3:E|6,3:E|7,3:E')
+test('previews the four-cell footprint of a large gear',async({page})=>{await page.goto('/?level=1.2');const {canvas,tile}=await board(page,10,8);await select(page,'largeGear');const p=tile(4,3);await page.mouse.move(p.x,p.y);await page.mouse.down();await expect(canvas).toHaveAttribute('data-preview-footprint','4');await page.mouse.up();await expect(canvas).toHaveAttribute('data-part-count','1')})
 
-  const corner=tile(4,3),down=tile(4,5),right=tile(6,5)
-  await page.mouse.move(corner.x,corner.y)
-  await page.mouse.down()
-  await page.mouse.move(down.x,down.y,{steps:3})
-  await page.mouse.move(right.x,right.y,{steps:3})
-  await page.mouse.up()
-  await expect(canvas).toHaveAttribute('data-belt-count','11')
-  await expect(canvas).toHaveAttribute('data-belt-layout','1,3:E|2,3:E|3,3:E|4,3:S|5,3:E|6,3:E|7,3:E|4,4:S|4,5:E|5,5:E|6,5:E')
-})
+test('uses a real shaft to raise the visible Reduction Hoist load',async({page})=>{await page.goto('/?level=1.2');const {canvas,tile}=await board(page,10,8);await select(page,'smallGear');await clickTile(page,tile,2,4);await select(page,'largeGear');await clickTile(page,tile,3,3);await select(page,'crank');await clickTile(page,tile,6,4);await select(page,'slider');await clickTile(page,tile,7,4);await select(page,'select');for(let click=0;click<4;click++)await clickTile(page,tile,7,4);await expect(canvas).toHaveAttribute('data-selected-facing','N');await select(page,'shaft');await dragTiles(page,tile,[4,4],[6,4]);await select(page,'rod');await dragTiles(page,tile,[6,4],[7,4]);await expect(canvas).toHaveAttribute('data-connection-count','2');await speed16(page);await page.getByLabel('Play').click();await expect.poll(async()=>Number(await canvas.getAttribute('data-weight-lift'))).toBeGreaterThan(400);await expect(page.getByLabel('Contract complete')).toBeVisible({timeout:3000})})
 
-test('renders only while needed and animates running machinery at display frequency',async({page})=>{
-  await page.goto('/')
-  const canvas=page.locator('canvas')
-  await expect(canvas).toHaveAttribute('data-renderer-mode','interpolated')
-  await page.waitForTimeout(100)
-  const pausedStart=Number(await canvas.getAttribute('data-render-count'))
-  await page.waitForTimeout(350)
-  const pausedEnd=Number(await canvas.getAttribute('data-render-count'))
-  expect(pausedEnd).toBe(pausedStart)
+test('builds a gear train and completes the first functional contract',async({page})=>{await page.goto('/');const {canvas,tile}=await board(page,9,7);await select(page,'smallGear');for(const x of [2,3,4,5])await clickTile(page,tile,x,3);await expect(canvas).toHaveAttribute('data-part-count','4');await speed16(page);await page.getByLabel('Play').click();await expect(page.getByLabel('Contract complete')).toBeVisible({timeout:3000})})
 
-  await page.getByLabel('Play').click()
-  await page.waitForTimeout(450)
-  const runningEnd=Number(await canvas.getAttribute('data-render-count'))
-  expect(runningEnd-pausedEnd).toBeGreaterThanOrEqual(10)
-  expect(runningEnd-pausedEnd).toBeLessThanOrEqual(45)
-})
+test('drags a visible rod and automatically pauses and restarts after editing',async({page})=>{await page.goto('/?level=1.3');const {canvas,tile}=await board(page,9,7);await select(page,'smallGear');await clickTile(page,tile,2,3);await select(page,'crank');await clickTile(page,tile,2,3);await select(page,'slider');await clickTile(page,tile,6,3);await select(page,'rod');await dragTiles(page,tile,[2,3],[6,3]);await expect(canvas).toHaveAttribute('data-connection-count','1');await page.getByLabel('Play').click();await expect.poll(async()=>Number(await canvas.getAttribute('data-tick'))).toBeGreaterThan(1);await select(page,'smallGear');await clickTile(page,tile,8,6);await expect(page.getByLabel('Play')).toBeVisible();await expect(canvas).toHaveAttribute('data-tick','0')})
 
-test('restarts the current map from its authored initial state',async({page})=>{
-  await page.goto('/')
-  const canvas=page.locator('canvas')
-  const box=await canvas.boundingBox()
-  if(!box)throw new Error('Factory canvas has no layout box')
-  const tileSize=Math.floor(Math.min(box.width/9,box.height/7)*.94)
-  const offsetX=(box.width-9*tileSize)/2,offsetY=(box.height-7*tileSize)/2
-  const tile=(x:number,y:number)=>({x:box.x+offsetX+(x+.5)*tileSize,y:box.y+offsetY+(y+.5)*tileSize})
+test('shows a concrete jam diagnosis in the workshop',async({page})=>{await page.goto('/?level=workshop');const {canvas,tile}=await board(page,15,11);await select(page,'motor');await clickTile(page,tile,1,3);await select(page,'smallGear');await clickTile(page,tile,2,3);await select(page,'crank');await clickTile(page,tile,2,3);await select(page,'slider');await clickTile(page,tile,5,3);await select(page,'blocker');await clickTile(page,tile,6,3);await select(page,'rod');await dragTiles(page,tile,[2,3],[5,3]);await speed16(page);await page.getByLabel('Play').click();await expect.poll(async()=>Number(await canvas.getAttribute('data-jammed'))).toBeGreaterThan(0);await expect(page.getByText('Slider path blocked')).toBeVisible()})
 
-  const start=tile(1,3),end=tile(4,3)
-  await page.mouse.move(start.x,start.y);await page.mouse.down();await page.mouse.move(end.x,end.y,{steps:3});await page.mouse.up()
-  await expect(canvas).toHaveAttribute('data-belt-count','4')
+test('constructs a shaft-driven cam press and processes workpieces',async({page})=>{await page.goto('/?level=2.2');const {canvas,tile}=await board(page,10,8);await select(page,'smallGear');await clickTile(page,tile,2,5);await select(page,'cam');await clickTile(page,tile,5,5);await select(page,'slider');await clickTile(page,tile,5,3);await select(page,'select');for(let click=0;click<4;click++)await clickTile(page,tile,5,3);await expect(canvas).toHaveAttribute('data-selected-facing','N');await select(page,'conveyor');await dragTiles(page,tile,[1,2],[7,2]);await select(page,'shaft');await dragTiles(page,tile,[1,5],[1,2]);await dragTiles(page,tile,[2,5],[5,5]);await select(page,'rod');await dragTiles(page,tile,[5,5],[5,3]);await speed16(page);await page.getByLabel('Play').click();await expect(page.getByLabel('Contract complete')).toBeVisible({timeout:4000})})
 
-  await page.getByLabel('Restart map').click()
-  await expect(canvas).toHaveAttribute('data-belt-count','4')
-  await page.getByLabel('Confirm restart').click()
-  await expect(canvas).toHaveAttribute('data-belt-count','0')
-  await expect(page.getByLabel('Play')).toBeVisible()
-  await expect(page.getByText('0 / 5')).toBeVisible()
-})
+test('persists workshop constructions and reveals the unlocked workshop on the map',async({page})=>{await page.goto('/?level=workshop');const {canvas,tile}=await board(page,15,11);await select(page,'motor');await clickTile(page,tile,2,2);await expect(canvas).toHaveAttribute('data-part-count','1');await page.reload();await expect(page.locator('canvas')).toHaveAttribute('data-part-count','1');await page.evaluate(()=>localStorage.setItem('mini-factory:profile:v2',JSON.stringify({solved:{},unlockedChapter:3,workshopUnlocked:true,gestureGhostSeen:true})));await page.goto('/');await page.getByLabel('Machine map').click();await expect(page.getByRole('button',{name:'Enter workshop'})).toBeEnabled()})
+
+test('renders only while paused state is unchanged',async({page})=>{await page.goto('/');const canvas=page.locator('canvas');await page.waitForTimeout(100);const start=Number(await canvas.getAttribute('data-render-count'));await page.waitForTimeout(300);expect(Number(await canvas.getAttribute('data-render-count'))).toBe(start);await page.getByLabel('Play').click();await page.waitForTimeout(350);expect(Number(await canvas.getAttribute('data-render-count'))).toBeGreaterThan(start+5)})

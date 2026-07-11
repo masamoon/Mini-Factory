@@ -1,0 +1,11 @@
+{
+  "id": "4.1", "name": "First ignition", "chapter": 4,
+  "teaches": "cogwheels carry rotation from a crankshaft into a piston",
+  "grid": { "w": 9, "h": 7 }, "terrain": [],
+  "fixed": [
+    { "type": "crankshaft", "pos": [4,3], "facing": "E" }
+  ],
+  "motionGoal": { "pistonCount": 1, "holdTicks": 60, "rpm": 900 },
+  "allowedVerbs": ["cogwheel", "piston"],
+  "histogramMetrics": ["buildings", "rate"]
+}
