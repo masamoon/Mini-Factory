@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { getLevel } from '../levels'
 import { REFERENCE_SOLUTIONS } from '../levels/referenceSolutions'
-import { createInitialState, runTicks, stateHash, step, validateDescriptor, type LevelDefinition, type SolutionDescriptor } from '.'
+import { createInitialState, runTicks, stateHash, step, TUNING, validateDescriptor, type LevelDefinition, type SolutionDescriptor } from '.'
 
 const emptyLevel=(overrides:Partial<LevelDefinition>={}):LevelDefinition=>({id:'test',name:'Test',chapter:0,teaches:'mechanical test',grid:{w:12,h:8},terrain:[],fixedParts:[],environment:[],allowedParts:['motor','smallGear','largeGear','shaft','crank','rod','slider','spring','conveyor'],...overrides})
 const solution=(parts:SolutionDescriptor['parts'],connections:SolutionDescriptor['connections']=[],levelId='test'):SolutionDescriptor=>({v:2,levelId,parts,connections})
@@ -69,7 +69,7 @@ describe('deterministic v2 simulation',()=>{
   it('reports a blocked slider path as a deterministic jam',()=>{
     const level=emptyLevel({fixedParts:[{id:'motor',type:'motor',pos:[0,3]}],environment:[{id:'block',type:'blocker',pos:[6,3]}]})
     const descriptor=solution([{id:'gear',type:'smallGear',pos:[1,3]},{id:'crank',type:'crank',pos:[1,3],mountedOn:'gear'},{id:'slider',type:'slider',pos:[5,3],facing:'E'}],[{id:'rod',type:'rod',from:{partId:'crank',pin:'pin'},to:{partId:'slider',pin:'slide'}}])
-    const state=runTicks(createInitialState(level,descriptor),12);expect(state.parts.find((part)=>part.id==='slider')?.jamReason).toBe('blocked');expect(state.metrics.jamTicks).toBeGreaterThan(0)
+    const state=runTicks(createInitialState(level,descriptor),30);expect(state.parts.find((part)=>part.id==='slider')?.jamReason).toBe('blocked');expect(state.metrics.jamTicks).toBeGreaterThan(0)
   })
 
   it('moves physical fuel into a burner and consumes it',()=>{const state=runTicks(createInitialState(getLevel('2.3'),REFERENCE_SOLUTIONS['2.3']!),400);expect(state.metrics.fuelConsumed).toBeGreaterThan(0);expect(state.parts.find((part)=>part.id==='burner')?.powered).toBe(true);expect(state.resources.length).toBeLessThanOrEqual(12)})
@@ -112,7 +112,16 @@ describe('deterministic v2 simulation',()=>{
     const state=runTicks(initial,30),lastTile=state.parts.find((part)=>part.id==='last-tile'),bin=state.environment.find((entry)=>entry.id==='bin')!;expect(lastTile).toMatchObject({powered:true});expect(bin.delivered.stampedPart).toBe(1)
   })
 
-  it('moves the Reduction Hoist sensor and guided load with the upward piston travel',()=>{const state=runTicks(createInitialState(getLevel('1.2'),REFERENCE_SOLUTIONS['1.2']!),70),slider=state.parts.find((part)=>part.id==='slider'),sensor=state.environment.find((entry)=>entry.id==='lift'),weight=state.environment.find((entry)=>entry.id==='weight');expect(slider?.facing).toBe('N');expect(sensor?.value).toBe(slider?.linearPosition);expect(weight?.value).toBe(slider?.linearPosition);expect(weight?.value).toBeGreaterThan(0)})
+  it('moves only the Reduction Hoist fixed ram, sensor, and guided load together',()=>{const state=runTicks(createInitialState(getLevel('1.2'),REFERENCE_SOLUTIONS['1.2']!),70),slider=state.parts.find((part)=>part.id==='hoist-ram'),sensor=state.environment.find((entry)=>entry.id==='lift'),weight=state.environment.find((entry)=>entry.id==='weight');expect(slider).toMatchObject({facing:'N',fixed:true});expect(sensor?.partId).toBe('hoist-ram');expect(sensor?.value).toBe(slider?.linearPosition);expect(weight?.value).toBe(slider?.linearPosition);expect(weight?.value).toBeGreaterThan(0)})
+
+  it('keeps an inline crank-to-piston connecting rod at a fixed physical length',()=>{
+    let state=createInitialState(getLevel('1.3'),REFERENCE_SOLUTIONS['1.3']!),expectedLength:number|undefined
+    for(let tick=0;tick<80;tick++){
+      state=step(state);const crank=state.parts.find((part)=>part.id==='crank')!,slider=state.parts.find((part)=>part.id==='slider')!,angle=(crank.phase+crank.phaseOffset)/TUNING.ANGLE_UNITS*Math.PI*2
+      const pin={x:crank.pos.x+Math.cos(angle)*TUNING.CRANK_THROW_TILES,y:crank.pos.y+Math.sin(angle)*TUNING.CRANK_THROW_TILES},head={x:slider.pos.x+slider.linearPosition/1000*TUNING.SLIDER_STROKE_TILES,y:slider.pos.y},length=Math.hypot(head.x-pin.x,head.y-pin.y)
+      expectedLength??=length;expect(length).toBeCloseTo(expectedLength,3)
+    }
+  })
 })
 
 describe('v2 descriptor validation',()=>{
@@ -122,6 +131,11 @@ describe('v2 descriptor validation',()=>{
     expect(validateDescriptor(level,solution([{id:'a',type:'smallGear',pos:[0,0]},{id:'b',type:'slider',pos:[5,5]}],[{id:'bad',type:'shaft',from:{partId:'a',pin:'axle'},to:{partId:'b',pin:'slide'}}]))).toContain('bad needs two rotary endpoints')
     expect(validateDescriptor(level,solution([{id:'a',type:'crank',pos:[0,0],mountedOn:'gear'},{id:'gear',type:'smallGear',pos:[0,0]},{id:'b',type:'slider',pos:[5,5]}],[{id:'long',type:'rod',from:{partId:'a',pin:'pin'},to:{partId:'b',pin:'slide'}}]))).toContain('long exceeds reach')
     expect(validateDescriptor(level,solution([{id:'gear',type:'smallGear',pos:[1,1]},{id:'remote',type:'cam',pos:[4,1],mountedOn:'gear'}]))).toContain('remote must share an anchor with gear')
+  })
+
+  it('rejects a sideways crank driving a vertical piston',()=>{
+    const descriptor=solution([{id:'crank',type:'crank',pos:[3,3]},{id:'piston',type:'slider',pos:[4,3],facing:'N'}],[{id:'sideways',type:'rod',from:{partId:'crank',pin:'pin'},to:{partId:'piston',pin:'slide'}}])
+    expect(validateDescriptor(emptyLevel(),descriptor)).toContain('sideways piston must be in line with and face away from its crank')
   })
 })
 

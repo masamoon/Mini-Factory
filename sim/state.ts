@@ -27,7 +27,7 @@ function deliveredRecord():Record<ResourceType,number>{return{fuelPellet:0,blank
 function environmentState(descriptor:EnvironmentDescriptor):EnvironmentState{
   return{id:descriptor.id,type:descriptor.type,pos:{x:descriptor.pos[0],y:descriptor.pos[1]},facing:direction(descriptor.facing),resource:descriptor.resource,
     periodTicks:descriptor.periodTicks??TUNING.RESOURCE_SPAWN_TICKS,cooldown:0,load:descriptor.load??8,pressure:descriptor.pressure??1,
-    value:0,cycles:0,delivered:deliveredRecord(),active:false}
+    partId:descriptor.partId,value:0,cycles:0,delivered:deliveredRecord(),active:false}
 }
 
 function inside(level:LevelDefinition,point:{x:number;y:number}):boolean{return point.x>=0&&point.y>=0&&point.x<level.grid.w&&point.y<level.grid.h}
@@ -51,6 +51,12 @@ export function validateDescriptor(level:LevelDefinition,descriptor:SolutionDesc
   const rocks=new Set(level.terrain.flatMap((entry)=>entry.tiles.map(([x,y])=>`${x},${y}`)))
   const blockers=new Set(allEnvironment.filter((entry)=>entry.type==='blocker').map((entry)=>`${entry.pos[0]},${entry.pos[1]}`))
   const occupied=new Map<string,string>()
+  for(const environment of allEnvironment){
+    if(!environment.partId)continue
+    const target=allParts.find((part)=>part.id===environment.partId)
+    if(!target)errors.push(`${environment.id} targets missing part ${environment.partId}`)
+    else if(!['slider','lever','cam'].includes(target.type))errors.push(`${environment.id} targets incompatible part ${environment.partId}`)
+  }
   for(const part of allParts){
     if(!level.fixedParts.includes(part)&&!level.workshop&&!level.allowedParts.includes(part.type))errors.push(`${part.type} is locked`)
     if(part.type==='conveyor'){
@@ -78,6 +84,12 @@ export function validateDescriptor(level:LevelDefinition,descriptor:SolutionDesc
     const from=allParts.find((part)=>part.id===connection.from.partId),to=allParts.find((part)=>part.id===connection.to.partId)
     if(connection.type==='shaft'&&(!from||!to||!ROTARY_TYPES.includes(from.type)||!ROTARY_TYPES.includes(to.type)))errors.push(`${connection.id} needs two rotary endpoints`)
     if(connection.type==='rod'&&(!from||!to||!['crank','cam','lever'].includes(from.type)||!['slider','lever'].includes(to.type)))errors.push(`${connection.id} needs a crank, cam, or rocker driving a piston or rocker`)
+    if(connection.type==='rod'&&from?.type==='crank'&&to?.type==='slider'){
+      const fromPoint=descriptorPoint(from),toPoint=descriptorPoint(to),facing=direction(to.facing)
+      const axis=facing==='N'?{x:0,y:-1}:facing==='E'?{x:1,y:0}:facing==='S'?{x:0,y:1}:{x:-1,y:0}
+      const dx=toPoint.x-fromPoint.x,dy=toPoint.y-fromPoint.y
+      if(dx*axis.y-dy*axis.x!==0||dx*axis.x+dy*axis.y<=0)errors.push(`${connection.id} piston must be in line with and face away from its crank`)
+    }
     if(connection.type==='spring'&&!allEnvironment.some((entry)=>entry.id===connection.from.partId&&entry.type==='anchor')&&!allEnvironment.some((entry)=>entry.id===connection.to.partId&&entry.type==='anchor'))errors.push(`${connection.id} needs an anchor`)
     if(from&&to&&manhattan(descriptorPoint(from),descriptorPoint(to))>TUNING.MAX_ROD_REACH&&connection.type!=='shaft')errors.push(`${connection.id} exceeds reach`)
     if(connection.path&&!orthogonalPath(connection.path))errors.push(`${connection.id} path must be orthogonal`)

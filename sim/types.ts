@@ -42,6 +42,8 @@ export interface EnvironmentDescriptor {
   periodTicks?: number
   load?: number
   pressure?: number
+  /** Restrict a machine fixture or sensor to one authored moving part. */
+  partId?: string
 }
 
 export type ContractClause =
@@ -134,6 +136,7 @@ export interface EnvironmentState {
   cooldown: number
   load: number
   pressure: number
+  partId?: string
   value: number
   cycles: number
   delivered: Record<ResourceType, number>

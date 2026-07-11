@@ -1,5 +1,5 @@
 import { TUNING } from './config'
-import { add, manhattan, samePoint } from './geometry'
+import { add, DIRECTION_VECTOR, manhattan, samePoint } from './geometry'
 import { gearGeometry, partFootprint, ROTARY_TYPES } from './parts'
 import type {
   ClauseStatus, ConnectionState, ContractClause, Direction, EnvironmentState, JamReason,
@@ -107,6 +107,18 @@ function signalFor(part:PartState):number|undefined{
   return undefined
 }
 
+/** Exact inline slider-crank displacement, normalized to the piston's full stroke. */
+function sliderCrankSignal(crank:PartState,slider:PartState):number{
+  const angle=(crank.phase+crank.phaseOffset)/TUNING.ANGLE_UNITS*Math.PI*2
+  const axis=DIRECTION_VECTOR[slider.facing],dx=slider.pos.x-crank.pos.x,dy=slider.pos.y-crank.pos.y
+  const centerDistance=dx*axis.x+dy*axis.y,throwRadius=TUNING.CRANK_THROW_TILES
+  const pinAlong=(Math.cos(angle)*axis.x+Math.sin(angle)*axis.y)*throwRadius
+  const pinPerpendicularSquared=Math.max(0,throwRadius*throwRadius-pinAlong*pinAlong)
+  const rodLength=centerDistance+throwRadius
+  const extension=pinAlong-centerDistance+Math.sqrt(Math.max(0,rodLength*rodLength-pinPerpendicularSquared))
+  return Math.max(0,Math.min(1000,Math.round(extension/TUNING.SLIDER_STROKE_TILES*1000)))
+}
+
 function markNetworkJam(state:SimState,rootByPart:Map<string,string>,sourceId:string,reason:JamReason):void{
   const root=rootByPart.get(sourceId);if(!root)return
   for(const part of state.parts.filter((entry)=>rootByPart.get(entry.id)===root)){part.speed=0;part.jamReason=reason}
@@ -118,7 +130,7 @@ function advanceKinematics(state:SimState,rootByPart:Map<string,string>):void{
   for(let pass=0;pass<state.parts.length;pass++)for(const connection of state.connections.filter((entry)=>entry.type==='rod')){
     const from=partById(state,connection.from.partId),to=partById(state,connection.to.partId);if(!from||!to)continue
     const signal=signalFor(from);if(signal===undefined||(!from.powered&&from.type!=='slider'&&from.type!=='lever'))continue
-    const desired=to.type==='lever'?1000-signal:signal,existing=driven.get(to.id)
+    const desired=from.type==='crank'&&to.type==='slider'?sliderCrankSignal(from,to):to.type==='lever'?1000-signal:signal,existing=driven.get(to.id)
     if(existing!==undefined&&Math.abs(existing-desired)>80){connection.jamReason='collision';markNetworkJam(state,rootByPart,from.id,'collision');continue}
     driven.set(to.id,desired);to.powered=true;to.linearPosition=desired;connection.active=true
   }
@@ -197,7 +209,7 @@ function updateEnvironment(state:SimState):void{
   for(const environment of state.environment){
     const wasActive=environment.active;environment.active=false
     const rotary=state.parts.find((part)=>part.powered&&ROTARY_TYPES.includes(part.type)&&partFootprint(part).some((point)=>samePoint(point,environment.pos)))
-    const linear=state.parts.find((part)=>(part.type==='slider'||part.type==='lever')&&(samePoint(part.pos,environment.pos)||part.type==='slider'&&samePoint(add(part.pos,part.facing),environment.pos)))
+    const linear=state.parts.find((part)=>(part.type==='slider'||part.type==='lever')&&(!environment.partId||part.id===environment.partId)&&(samePoint(part.pos,environment.pos)||part.type==='slider'&&samePoint(add(part.pos,part.facing),environment.pos)))
     if(environment.type==='rotarySensor'&&rotary){environment.active=!rotary.jamReason;environment.value+=rotary.speed}
     if((environment.type==='linearSensor'||environment.type==='weight')&&linear){environment.active=environment.type==='linearSensor'?linear.linearPosition>750:linear.powered&&!linear.jamReason;environment.value=linear.linearPosition;if(environment.type==='linearSensor'&&environment.active&&!wasActive)environment.cycles++}
     if(environment.type==='timingSensor'&&linear){environment.active=linear.linearPosition>750;if(environment.active&&!wasActive){environment.cycles++;environment.lastTriggerTick=state.tick;state.goal.sequence.push({sensorId:environment.id,tick:state.tick})}}

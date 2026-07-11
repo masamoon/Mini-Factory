@@ -8,8 +8,8 @@ export const REFERENCE_SOLUTIONS:Record<string,SolutionDescriptor>={
   '1.1':solution('1.1',[1,2,3,4].map((offset)=>({id:`g${offset}`,type:'smallGear',pos:[1+offset,3]}))),
   '1.2':solution('1.2',[
     {id:'small',type:'smallGear',pos:[2,4]},{id:'big',type:'largeGear',pos:[3,3]},
-    {id:'crank',type:'crank',pos:[6,4]},{id:'slider',type:'slider',pos:[7,4],facing:'N'}
-  ],[shaft('axle','big','crank'),rod('lift-rod','crank','slider')]),
+    {id:'crank',type:'crank',pos:[7,4]}
+  ],[shaft('axle','big','crank'),rod('lift-rod','crank','hoist-ram')]),
   '1.3':solution('1.3',[
     {id:'gear',type:'smallGear',pos:[2,3]},{id:'crank',type:'crank',pos:[2,3],mountedOn:'gear'},{id:'slider',type:'slider',pos:[6,3],facing:'E'}
   ],[rod('stroke-rod','crank','slider')]),
